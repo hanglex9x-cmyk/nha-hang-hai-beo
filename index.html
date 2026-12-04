@@ -148,6 +148,14 @@
       .kitchen-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:14px; align-items:start}
       .k-order{border-radius:var(--r-lg); overflow:hidden}
       .k-order.new{border:1.5px solid var(--red)}
+      /* ---------- Loa nhắc bếp ---------- */
+      @keyframes kflash{0%,100%{box-shadow:0 0 0 0 rgba(220,38,38,0)}50%{box-shadow:0 0 0 5px rgba(220,38,38,.45); background:#FFF5F5}}
+      .k-order.flash-new{animation:kflash 1s ease-in-out infinite}
+      .nav-btn .cnt.blink, #bottomNav .cnt.blink{animation:pulse .7s ease-in-out infinite; background:var(--red); color:#fff}
+      .bep-bar{display:flex; align-items:center; gap:9px; flex-wrap:wrap; padding:10px 14px; margin-bottom:14px}
+      .bep-bar .bep-hint{font-size:13px; font-weight:700; color:var(--amber)}
+      .bep-bar .bep-hint.ok{color:var(--green)}
+      #callBanner{position:fixed; top:14px; left:50%; transform:translateX(-50%); z-index:999; background:var(--red); color:#fff; font-weight:800; font-size:15px; padding:12px 20px; border-radius:99px; box-shadow:0 10px 30px rgba(0,0,0,.35); cursor:pointer; animation:pulse 1s ease-in-out infinite; max-width:92vw; text-align:center}
       .k-head{display:flex; align-items:center; gap:10px; padding:13px 15px; border-bottom:1px dashed var(--line)}
       .k-head .tno{font-size:17px; font-weight:800}
       .k-head time{margin-left:auto; font-weight:800; font-size:14px}
@@ -675,7 +683,7 @@
     function renderNav(){
       const html = VIEWS.filter(v => (typeof isAdmin !== 'function' || isAdmin() || ADMIN_VIEWS.indexOf(v.k) < 0)).map(v => {
         let cnt = '';
-        if(v.k === 'bep' && kitchenCount()) cnt = '<span class="cnt">' + kitchenCount() + '</span>';
+        if(v.k === 'bep' && kitchenCount()) cnt = '<span class="cnt' + ((typeof kwHasUnacked === 'function' && kwHasUnacked()) ? ' blink' : '') + '">' + kitchenCount() + '</span>';
         if(v.k === 'don' && activeOrders().length) cnt = '<span class="cnt gray">' + activeOrders().length + '</span>';
         if(v.k === 'kho' && typeof HB !== 'undefined' && HB.ings.filter(i => i.stock <= i.min).length) cnt = '<span class="cnt">' + HB.ings.filter(i => i.stock <= i.min).length + '</span>';
         return '<button class="nav-btn' + (curView === v.k ? ' active' : '') + '" data-go="' + v.k + '">' + IC[v.ic] + v.label + cnt + '</button>';
@@ -684,7 +692,7 @@
       $('#bottomNav').innerHTML = ['tongquan','ban','bep','don','thucdon'].map(k => {
         const v = VIEWS.find(x => x.k === k);
         let cnt = '';
-        if(v.k === 'bep' && kitchenCount()) cnt = '<span class="cnt">' + kitchenCount() + '</span>';
+        if(v.k === 'bep' && kitchenCount()) cnt = '<span class="cnt' + ((typeof kwHasUnacked === 'function' && kwHasUnacked()) ? ' blink' : '') + '">' + kitchenCount() + '</span>';
         return '<button class="' + (curView === v.k ? 'active' : '') + '" data-go="' + v.k + '">' + IC[v.ic] + v.label + cnt + '</button>';
       }).join('') +
       '<button class="' + (['qr','thietlap','quan','baocao','kho','khach','soquy','nhanvien'].includes(curView) ? 'active' : '') + '" id="bnMore">' + IC.dots + 'Thêm</button>';
@@ -812,14 +820,16 @@
     function rKitchen(){
       const os = activeOrders().filter(o => o.items.some(i => i.st !== 'xong')).sort((a,b) => a.at - b.at);
       if(!os.length){
-        $('#view-bep').innerHTML = '<div class="panel g-empty"><div style="display:flex;justify-content:center;color:var(--green)">' + IC.check.replace('<svg','<svg width="46" height="46"') + '</div><div class="big">Bếp đang trống</div><p style="margin:0">Chưa có món nào chờ nấu. Đơn mới từ khách quét QR sẽ hiện ngay tại đây.</p></div>';
+        $('#view-bep').innerHTML = bepBarHTML() + '<div class="panel g-empty"><div style="display:flex;justify-content:center;color:var(--green)">' + IC.check.replace('<svg','<svg width="46" height="46"') + '</div><div class="big">Bếp đang trống</div><p style="margin:0">Chưa có món nào chờ nấu. Đơn mới từ khách quét QR sẽ hiện ngay tại đây.</p></div>';
+        wireBepBar();
         return;
       }
-      $('#view-bep').innerHTML = '<div class="kitchen-grid">' + os.map(o => {
+      $('#view-bep').innerHTML = bepBarHTML() + '<div class="kitchen-grid">' + os.map(o => {
         const st = orderStatus(o);
         const mins = Math.round((Date.now() - o.at) / MIN);
-        return '<div class="panel k-order' + (st.k === 'moi' ? ' new' : '') + '">' +
-          '<div class="k-head"><span class="tno">' + o.table.replace('B','Bàn ') + '</span><span class="chip ' + st.chip + '">' + st.label + '</span><span class="chip gray">' + o.id + ' · ' + o.src + '</span><time class="' + (mins >= 15 ? 'late' : '') + '">' + mins + '′</time><button class="btn btn-ghost btn-sm" data-kprint="' + o.id + '">In phiếu bếp</button></div>' +
+        const fresh = (typeof kwOrderFresh === 'function' && kwOrderFresh(o.id));
+        return '<div class="panel k-order' + (st.k === 'moi' ? ' new' : '') + (fresh ? ' flash-new' : '') + '">' +
+          '<div class="k-head"><span class="tno">' + o.table.replace('B','Bàn ') + '</span><span class="chip ' + st.chip + '">' + st.label + '</span><span class="chip gray">' + o.id + ' · ' + o.src + '</span><time class="' + (mins >= 15 ? 'late' : '') + '">' + mins + '′</time>' + (fresh ? '<button class="btn btn-brand btn-sm" data-kack="' + o.id + '">Đã nhận đơn</button>' : '') + '<button class="btn btn-ghost btn-sm" data-kprint="' + o.id + '">In phiếu bếp</button></div>' +
           (o.note ? '<div style="padding:9px 15px 0;font-size:13px;color:var(--amber);font-weight:700">Ghi chú cả đơn: ' + esc(o.note) + '</div>' : '') +
           o.items.map((it, ix) => {
             const m = menuById(it.mid);
@@ -830,14 +840,16 @@
             return '<div class="k-item' + (it.st === 'xong' ? ' done' : '') + '"><span class="qty">' + it.qty + '×</span><div class="nm"><b>' + esc(m.name) + '</b>' + (it.note ? '<span>' + esc(it.note) + '</span>' : '<span style="color:var(--muted);font-weight:500">Nấu ~' + m.time + ' phút</span>') + '</div>' + btn + '</div>';
           }).join('') + '</div>';
       }).join('') + '</div>';
+      wireBepBar();
       $$('#view-bep [data-kprint]').forEach(b => b.addEventListener('click', () => printKitchen(b.dataset.kprint)));
+      $$('#view-bep [data-kack]').forEach(b => b.addEventListener('click', () => { kwAckOrder(b.dataset.kack); toast('Đã nhận đơn ' + b.dataset.kack + ' — bếp bắt đầu nấu'); }));
       $$('#view-bep [data-k]').forEach(b => b.addEventListener('click', () => {
         const [oid, ix, ns] = b.dataset.k.split(':');
         const o = ORDERS.find(x => x.id === oid);
         const it = o.items[+ix];
         it.st = ns;
         hbApi('kitchen', {orderId: o.id, mid: it.mid, st: ns});
-        if(ns === 'xong') feedPush('chef', 'green', 'Bếp báo xong: ' + menuById(it.mid).name + ' ×' + it.qty, 'Đơn ' + o.id + ' · ' + o.table.replace('B','Bàn '));
+        if(ns === 'xong'){ feedPush('chef', 'green', 'Bếp báo xong: ' + menuById(it.mid).name + ' ×' + it.qty, 'Đơn ' + o.id + ' · ' + o.table.replace('B','Bàn ')); playBell('done'); }
         renderAll();
       }));
     }
@@ -1672,6 +1684,8 @@
       CALLS.push({table:gTable, at:Date.now(), kind});
       feedPush('bell', 'red', gTable.replace('B','Bàn ') + ' gọi nhân viên', 'Khách bấm nút gọi trên điện thoại');
       renderBell();
+      playBell('call');
+      showCallBanner(gTable, kind);
       toast('Đã gọi nhân viên — quán sẽ đến ' + gTable.replace('B','bàn ') + ' ngay');
     }
     function guestBill(){
@@ -2206,6 +2220,112 @@
     $('#aiClose').addEventListener('click', () => $('#aiPanel').classList.remove('open'));
     $('#aiSend').addEventListener('click', () => aiSend());
     $('#aiInput').addEventListener('keydown', e => { if(e.key === 'Enter') aiSend(); });
+
+    /* ================== LOA NHẮC BẾP (WebAudio — không dùng file âm thanh) ==================
+       - Đơn mới vào bếp: chuông 'new' (3 hồi 2 tông 880/660Hz) + thẻ đơn nhấp nháy + badge Bếp blink,
+         nhắc lại mỗi 30 giây tối đa 3 lần cho tới khi bếp bấm "Đã nhận đơn" hoặc "Nhận nấu".
+       - Món ra (st = 'xong'): chuông 'done' 2 nốt vui tai để phục vụ nghe thấy.
+       - Khách bấm "Gọi nhân viên" phía QR: chuông 'call' + banner đỏ phía nhân viên.
+       Trình duyệt chặn âm thanh tự phát: AudioContext chỉ chạy sau lần chạm đầu tiên vào màn hình. */
+    let SOUND_ON = true;
+    try { SOUND_ON = localStorage.getItem('haibeo_sound') !== '0'; } catch(e){}
+    let AC = null;
+    function audioCtx(){
+      if(!AC){ try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){ AC = null; } }
+      if(AC && AC.state === 'suspended'){ const p = AC.resume(); if(p && p.catch) p.catch(() => {}); }
+      return AC;
+    }
+    document.addEventListener('pointerdown', () => {
+      audioCtx();
+      const h = document.querySelector('#bepHint');
+      if(h && AC && AC.state === 'running'){ h.textContent = 'Loa nhắc bếp đang bật — có đơn mới bếp sẽ kêu chuông'; h.classList.add('ok'); }
+    }, true);
+    function tone_(freq, at, dur, vol){
+      const osc = AC.createOscillator(), g = AC.createGain();
+      osc.type = 'sine'; osc.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(vol || 0.14, at + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      osc.connect(g); g.connect(AC.destination);
+      osc.start(at); osc.stop(at + dur + 0.05);
+    }
+    function playBell(kind){
+      if(!SOUND_ON) return;
+      if(!audioCtx()) return;
+      const t = AC.currentTime + 0.03;
+      if(kind === 'new'){ for(let r = 0; r < 3; r++){ tone_(880, t + r * 0.55, 0.16); tone_(660, t + r * 0.55 + 0.18, 0.24); } }
+      else if(kind === 'done'){ tone_(784, t, 0.14); tone_(1047, t + 0.16, 0.32); }
+      else if(kind === 'call'){ for(let r = 0; r < 2; r++){ tone_(988, t + r * 0.45, 0.15); tone_(988, t + r * 0.45 + 0.2, 0.15); } }
+      if(navigator.vibrate){ try { navigator.vibrate(kind === 'new' ? [120, 60, 120] : 80); } catch(e){} }
+    }
+    /* --- Watcher đơn mới: snapshot các món đang chờ bếp (st = 'cho'), khóa = mã đơn:vị trí món --- */
+    const KW = { prev: null, fresh: {} }; // fresh[key] = {t0, repeats, acked}
+    function kwPending(){
+      const m = {};
+      activeOrders().forEach(o => o.items.forEach((it, ix) => { if(it.st === 'cho') m[o.id + ':' + ix] = o.id; }));
+      return m;
+    }
+    function kwHasUnacked(){ return Object.keys(KW.fresh).some(k => !KW.fresh[k].acked); }
+    function kwOrderFresh(oid){ return Object.keys(KW.fresh).some(k => KW.fresh[k].oid === oid && !KW.fresh[k].acked); }
+    function kwAckOrder(oid){
+      Object.keys(KW.fresh).forEach(k => { if(KW.fresh[k].oid === oid) KW.fresh[k].acked = true; });
+      renderNav(); if(curView === 'bep') renderView();
+    }
+    function kitchenWatch(){
+      const cur = kwPending();
+      if(KW.prev === null){ KW.prev = cur; return; } // snapshot đầu tiên sau khi tải trang chỉ làm mốc, không kêu
+      const nowTs = Date.now();
+      let hasNew = false;
+      Object.keys(cur).forEach(k => {
+        if(!(k in KW.prev) && !KW.fresh[k]){ KW.fresh[k] = {t0: nowTs, repeats: 0, acked: false, oid: cur[k]}; hasNew = true; }
+      });
+      Object.keys(KW.fresh).forEach(k => {
+        if(!(k in cur)){ delete KW.fresh[k]; return; } // món đã nhận nấu / ra món / đơn đã thanh toán → hết nhắc
+        const f = KW.fresh[k];
+        if(!f.acked && f.repeats < 3 && nowTs - f.t0 >= 30000 * (f.repeats + 1)){ f.repeats++; playBell('new'); }
+      });
+      KW.prev = cur;
+      if(hasNew){
+        playBell('new');
+        renderNav();
+        if(curView === 'bep') renderView();
+      }
+    }
+    setInterval(kitchenWatch, 3000);
+    /* --- Thanh điều khiển loa trong màn hình Bếp --- */
+    function bepBarHTML(){
+      const ready = AC && AC.state === 'running';
+      return '<div class="panel bep-bar">' +
+        '<b style="font-size:14px">Loa nhắc bếp</b>' +
+        '<button class="btn ' + (SOUND_ON ? 'btn-brand' : 'btn-ghost') + ' btn-sm" id="bepSoundToggle">Loa: ' + (SOUND_ON ? 'Bật' : 'Tắt') + '</button>' +
+        '<button class="btn btn-ghost btn-sm" id="bepTest">Thử chuông</button>' +
+        '<span class="bep-hint' + (ready ? ' ok' : '') + '" id="bepHint">' + (ready ? 'Loa nhắc bếp đang bật — có đơn mới bếp sẽ kêu chuông' : 'Chạm vào màn hình 1 lần để bật loa nhắc bếp') + '</span>' +
+      '</div>';
+    }
+    function wireBepBar(){
+      const tg = document.querySelector('#bepSoundToggle');
+      if(tg) tg.addEventListener('click', () => {
+        SOUND_ON = !SOUND_ON;
+        try { localStorage.setItem('haibeo_sound', SOUND_ON ? '1' : '0'); } catch(e){}
+        if(SOUND_ON) playBell('done');
+        renderView();
+        toast(SOUND_ON ? 'Đã bật loa nhắc bếp' : 'Đã tắt loa nhắc bếp');
+      });
+      const tb = document.querySelector('#bepTest');
+      if(tb) tb.addEventListener('click', () => { if(!SOUND_ON){ toast('Loa đang tắt — bật loa trước khi thử chuông', true); return; } playBell('new'); });
+    }
+    /* --- Banner phía nhân viên khi khách gọi --- */
+    let callBannerTimer = null;
+    function showCallBanner(table, kind){
+      const old = document.querySelector('#callBanner'); if(old) old.remove();
+      const b = document.createElement('div');
+      b.id = 'callBanner';
+      b.textContent = table.replace('B', 'Bàn ') + ' — ' + (kind || 'Gọi nhân viên') + ' (chạm để đóng)';
+      b.addEventListener('click', () => b.remove());
+      document.body.appendChild(b);
+      if(callBannerTimer) clearTimeout(callBannerTimer);
+      callBannerTimer = setTimeout(() => { if(b.parentNode) b.remove(); }, 15000);
+    }
 
     /* ================== CHUÔNG GỌI & KHỞI TẠO ================== */
     $('#bellBtn').addEventListener('click', () => {
