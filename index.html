@@ -849,7 +849,7 @@
         const it = o.items[+ix];
         it.st = ns;
         hbApi('kitchen', {orderId: o.id, mid: it.mid, st: ns});
-        if(ns === 'xong'){ feedPush('chef', 'green', 'Bếp báo xong: ' + menuById(it.mid).name + ' ×' + it.qty, 'Đơn ' + o.id + ' · ' + o.table.replace('B','Bàn ')); playBell('done'); }
+        if(ns === 'xong'){ feedPush('chef', 'green', 'Bếp báo xong: ' + menuById(it.mid).name + ' ×' + it.qty, 'Đơn ' + o.id + ' · ' + o.table.replace('B','Bàn ')); playBell('done'); speakLater(tableSpeak(o.table) + ', món ' + menuById(it.mid).name + ' đã xong.', 800); }
         renderAll();
       }));
     }
@@ -1685,6 +1685,7 @@
       feedPush('bell', 'red', gTable.replace('B','Bàn ') + ' gọi nhân viên', 'Khách bấm nút gọi trên điện thoại');
       renderBell();
       playBell('call');
+      speakLater(tableSpeak(gTable) + ' gọi nhân viên.', 1000);
       showCallBanner(gTable, kind);
       toast('Đã gọi nhân viên — quán sẽ đến ' + gTable.replace('B','bàn ') + ' ngay');
     }
@@ -2226,6 +2227,8 @@
          nhắc lại mỗi 30 giây tối đa 3 lần cho tới khi bếp bấm "Đã nhận đơn" hoặc "Nhận nấu".
        - Món ra (st = 'xong'): chuông 'done' 2 nốt vui tai để phục vụ nghe thấy.
        - Khách bấm "Gọi nhân viên" phía QR: chuông 'call' + banner đỏ phía nhân viên.
+       - Kèm ĐỌC LOA tiếng Việt (speechSynthesis, hàm speakVN): đơn mới đọc bàn + món + số lượng,
+         món xong / gọi nhân viên đọc ngắn gọn; nhắc lại 30 giây chỉ kêu chuông, không đọc.
        Trình duyệt chặn âm thanh tự phát: AudioContext chỉ chạy sau lần chạm đầu tiên vào màn hình. */
     let SOUND_ON = true;
     try { SOUND_ON = localStorage.getItem('haibeo_sound') !== '0'; } catch(e){}
@@ -2258,6 +2261,63 @@
       else if(kind === 'call'){ for(let r = 0; r < 2; r++){ tone_(988, t + r * 0.45, 0.15); tone_(988, t + r * 0.45 + 0.2, 0.15); } }
       if(navigator.vibrate){ try { navigator.vibrate(kind === 'new' ? [120, 60, 120] : 80); } catch(e){} }
     }
+    /* --- Đọc loa (TTS tiếng Việt qua speechSynthesis — không cần file ghi âm) ---
+       - Đơn mới: chuông kêu trước, ~1,5 giây sau loa đọc bàn + món + số lượng.
+       - Món xong / khách gọi nhân viên: đọc ngắn gọn sau hồi chuông tương ứng.
+       - Nhắc lại mỗi 30 giây: CHỈ kêu chuông, không đọc lại (tránh ồn bếp).
+       Giọng đọc phụ thuộc thiết bị: máy bếp cần có giọng tiếng Việt (vi-VN) trong
+       hệ điều hành/trình duyệt; nếu không có, trình duyệt dùng giọng mặc định và
+       có thể đọc tiếng Việt không chuẩn. Mọi lệnh đọc đều bọc try/catch và tắt
+       theo SOUND_ON — lỗi loa không bao giờ làm hỏng watcher hay thao tác bếp. */
+    let VN_VOICE = null;
+    function pickVnVoice(){
+      try {
+        const vs = window.speechSynthesis.getVoices() || [];
+        VN_VOICE = vs.find(v => /^vi([-_]|$)/i.test(v.lang || '')) || vs.find(v => /viet/i.test(v.name || '')) || null;
+      } catch(e){}
+    }
+    if('speechSynthesis' in window){ try { pickVnVoice(); window.speechSynthesis.onvoiceschanged = pickVnVoice; } catch(e){} }
+    function speakVN(text){
+      try {
+        if(!SOUND_ON) return;
+        if(!('speechSynthesis' in window) || !text) return;
+        const ss = window.speechSynthesis;
+        try { ss.cancel(); } catch(e){} // đang đọc dở thì hủy, đọc thông báo mới nhất
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'vi-VN'; u.rate = 1; u.pitch = 1;
+        if(!VN_VOICE) pickVnVoice();
+        if(VN_VOICE) u.voice = VN_VOICE;
+        ss.speak(u);
+      } catch(e){}
+    }
+    function speakLater(text, ms){
+      if(!SOUND_ON || !text) return;
+      setTimeout(() => { try { speakVN(text); } catch(e){} }, ms || 0);
+    }
+    function tableSpeak(t){ // 'B03' -> 'Bàn 3' (đọc số tự nhiên, tránh "không ba")
+      const s = String(t || '');
+      const n = parseInt(s.replace(/\D/g, ''), 10);
+      return isNaN(n) ? s.replace('B', 'Bàn ') : 'Bàn ' + n;
+    }
+    function newOrderSpeakText(newKeys){
+      // newKeys: mảng khóa 'mãĐơn:vịTríMón' vừa phát hiện — gom theo đơn/bàn, tối đa 4 món đọc tên mỗi bàn
+      try {
+        const byOrder = {};
+        (newKeys || []).forEach(k => {
+          const cut = k.lastIndexOf(':'); const oid = k.slice(0, cut); const idx = +k.slice(cut + 1);
+          const o = ORDERS.find(x => x.id === oid); if(!o) return;
+          const it = o.items[idx]; if(!it) return;
+          (byOrder[oid] = byOrder[oid] || {table: o.table, list: []}).list.push(it.qty + ' ' + menuById(it.mid).name);
+        });
+        const parts = Object.keys(byOrder).map(oid => {
+          const g = byOrder[oid];
+          let s = tableSpeak(g.table) + ': ' + g.list.slice(0, 4).join(', ');
+          if(g.list.length > 4) s += ' và ' + (g.list.length - 4) + ' món khác';
+          return s;
+        });
+        return parts.length ? 'Đơn mới. ' + parts.join('. ') + '.' : '';
+      } catch(e){ return ''; }
+    }
     /* --- Watcher đơn mới: snapshot các món đang chờ bếp (st = 'cho'), khóa = mã đơn:vị trí món --- */
     const KW = { prev: null, fresh: {} }; // fresh[key] = {t0, repeats, acked}
     function kwPending(){
@@ -2276,8 +2336,9 @@
       if(KW.prev === null){ KW.prev = cur; return; } // snapshot đầu tiên sau khi tải trang chỉ làm mốc, không kêu
       const nowTs = Date.now();
       let hasNew = false;
+      const newKeys = [];
       Object.keys(cur).forEach(k => {
-        if(!(k in KW.prev) && !KW.fresh[k]){ KW.fresh[k] = {t0: nowTs, repeats: 0, acked: false, oid: cur[k]}; hasNew = true; }
+        if(!(k in KW.prev) && !KW.fresh[k]){ KW.fresh[k] = {t0: nowTs, repeats: 0, acked: false, oid: cur[k]}; hasNew = true; newKeys.push(k); }
       });
       Object.keys(KW.fresh).forEach(k => {
         if(!(k in cur)){ delete KW.fresh[k]; return; } // món đã nhận nấu / ra món / đơn đã thanh toán → hết nhắc
@@ -2287,6 +2348,7 @@
       KW.prev = cur;
       if(hasNew){
         playBell('new');
+        speakLater(newOrderSpeakText(newKeys), 1500); // chuông kêu trước, loa đọc sau
         renderNav();
         if(curView === 'bep') renderView();
       }
@@ -2312,7 +2374,7 @@
         toast(SOUND_ON ? 'Đã bật loa nhắc bếp' : 'Đã tắt loa nhắc bếp');
       });
       const tb = document.querySelector('#bepTest');
-      if(tb) tb.addEventListener('click', () => { if(!SOUND_ON){ toast('Loa đang tắt — bật loa trước khi thử chuông', true); return; } playBell('new'); });
+      if(tb) tb.addEventListener('click', () => { if(!SOUND_ON){ toast('Loa đang tắt — bật loa trước khi thử chuông', true); return; } playBell('new'); speakLater('Thử loa. Bàn 3, món mới: 1 phở bò.', 1200); });
     }
     /* --- Banner phía nhân viên khi khách gọi --- */
     let callBannerTimer = null;
