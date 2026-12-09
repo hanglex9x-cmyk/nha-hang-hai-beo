@@ -991,15 +991,93 @@
       const pay = q('[data-act="pay"]'); if(pay) pay.addEventListener('click', () => openPay(tid));
     }
 
-    /* ================== BẾP (KDS) ================== */
+    /* ================== BẾP (KDS) ==================
+       2 chế độ xem (khách chốt 09/12 chiều — giờ cao điểm 10–15 bàn, món trùng nhau giữa các bàn):
+       - 'mon' (mặc định): GỘP THEO MÓN — mỗi món 1 thẻ sản xuất: tổng số suất cần nấu, tách rõ
+         từng bàn bên trong, bếp bấm Nhận nấu theo cả mẻ hoặc ra món theo từng bàn.
+       - 'ban': theo bill từng bàn như cũ.
+       Cả 2 chế độ đều xếp theo thứ tự vào đơn (bàn vào trước làm trước). */
+    let bepMode = 'mon';
+    try { bepMode = localStorage.getItem('haibeo_bepmode') || 'mon'; } catch(e){}
+    function bepModeBarHTML(){
+      return '<div class="bep-bar panel" style="margin-top:-6px"><span style="font-weight:800;font-size:13.5px">Kiểu xem bếp:</span><div class="seg">' +
+        '<button data-bepmode="mon" class="' + (bepMode === 'mon' ? 'active' : '') + '">Gộp theo món (giờ cao điểm)</button>' +
+        '<button data-bepmode="ban" class="' + (bepMode === 'ban' ? 'active' : '') + '">Theo bill từng bàn</button></div>' +
+        '<span style="font-size:12.5px;color:var(--muted)">Xếp theo thứ tự vào đơn — bàn vào trước làm trước</span></div>';
+    }
+    function wireBepModeBar(){
+      $$('#view-bep [data-bepmode]').forEach(b => b.addEventListener('click', () => {
+        bepMode = b.dataset.bepmode;
+        try { localStorage.setItem('haibeo_bepmode', bepMode); } catch(e){}
+        rKitchen();
+      }));
+    }
+    function rKitchenMon(os){
+      // Gộp các món đang chờ/đang nấu theo mã món; mỗi món giữ danh sách từng bàn để ra món riêng.
+      const groups = {};
+      os.forEach(o => o.items.forEach((it, ix) => {
+        const g = groups[it.mid] || (groups[it.mid] = {mid: it.mid, entries: [], cho: 0, nau: 0, done: 0, total: 0, firstAt: Infinity});
+        g.total += it.qty;
+        if(it.st === 'xong'){ g.done += it.qty; return; }
+        if(it.st === 'nau') g.nau += it.qty; else g.cho += it.qty;
+        if(o.at < g.firstAt) g.firstAt = o.at;
+        g.entries.push({o: o, it: it, ix: ix});
+      }));
+      const list = Object.values(groups).filter(g => g.entries.length).sort((a, b) => a.firstAt - b.firstAt);
+      const tables = new Set(); let pendQty = 0, maxWait = 0;
+      list.forEach(g => g.entries.forEach(e => { tables.add(e.o.table); pendQty += e.it.qty; maxWait = Math.max(maxWait, Math.round((Date.now() - e.o.at) / MIN)); }));
+      let html = '<div class="cards" style="margin-bottom:14px">' +
+        '<div class="stat"><div class="lbl">Món đang chờ xử lý</div><div class="val">' + list.length + ' món · ' + pendQty + ' suất</div><div class="delta">gộp từ ' + tables.size + ' bàn đang gọi</div></div>' +
+        '<div class="stat"><div class="lbl">Bàn chờ lâu nhất</div><div class="val" style="color:' + (maxWait >= 15 ? 'var(--red)' : 'inherit') + '">' + maxWait + '′</div><div class="delta">' + (maxWait >= 15 ? 'quá 15 phút — ưu tiên làm trước' : 'trong ngưỡng phục vụ') + '</div></div>' +
+      '</div>';
+      html += list.map(g => {
+        const m = menuById(g.mid);
+        const wait = Math.round((Date.now() - g.firstAt) / MIN);
+        const pct = g.total ? Math.round(g.done / g.total * 100) : 0;
+        const entries = g.entries.slice().sort((a, b) => a.o.at - b.o.at).map(e => {
+          const w = Math.round((Date.now() - e.o.at) / MIN);
+          let btn = '';
+          if(e.it.st === 'cho') btn = '<button class="btn btn-brand btn-sm" data-k="' + e.o.id + ':' + e.ix + ':nau">Nhận nấu</button>';
+          else btn = '<button class="btn btn-green btn-sm" data-k="' + e.o.id + ':' + e.ix + ':xong">Ra món</button>';
+          return '<div class="k-item"><span class="qty">' + e.it.qty + '×</span><div class="nm"><b>' + banLabel(e.o.table) + '</b>' + (e.it.note ? '<span>' + esc(e.it.note) + '</span>' : '<span style="color:var(--muted);font-weight:500">vào đơn ' + w + '′ trước · ' + e.o.id + '</span>') + '</div>' + btn + '</div>';
+        }).join('');
+        return '<div class="panel k-order" style="margin-bottom:14px">' +
+          '<div class="k-head"><div class="k-head-top"><span class="tno" style="font-size:16.5px">' + esc(m.name) + '</span><span class="qty" style="font-weight:800;background:var(--brand-soft,#FFEDD5);color:var(--brand);border-radius:9px;padding:4px 11px;font-size:15px">' + (g.cho + g.nau) + ' suất</span><time class="' + (wait >= 15 ? 'late' : '') + '">' + wait + '′</time></div>' +
+          '<div class="k-head-sub"><span class="chip gray">' + esc(m.cat) + ' · nấu ~' + m.time + ' phút</span>' + (g.cho ? '<span class="chip red">Chờ nấu ' + g.cho + '</span>' : '') + (g.nau ? '<span class="chip brand">Đang nấu ' + g.nau + '</span>' : '') + (g.done ? '<span class="chip green">Đã ra ' + g.done + '/' + g.total + '</span>' : '') +
+          (g.cho ? '<span class="k-actions"><button class="btn btn-brand btn-sm" data-kbatch="' + g.mid + '">Nhận nấu tất cả (' + g.cho + ' suất)</button></span>' : '') + '</div>' +
+          '<div style="height:6px;background:var(--surface2);border-radius:99px;overflow:hidden;margin-top:9px"><div style="height:100%;width:' + pct + '%;background:var(--green)"></div></div></div>' +
+          entries + '</div>';
+      }).join('');
+      $('#view-bep').innerHTML = bepBarHTML() + bepModeBarHTML() + html;
+      wireBepBar(); wireBepModeBar();
+      $$('#view-bep [data-kbatch]').forEach(b => b.addEventListener('click', () => {
+        const mid = b.dataset.kbatch; let n = 0;
+        activeOrders().forEach(o => o.items.forEach(it => { if(it.mid === mid && it.st === 'cho'){ it.st = 'nau'; n += it.qty; hbApi('kitchen', {orderId: o.id, mid: mid, st: 'nau'}); } }));
+        toast('Đã nhận nấu ' + n + ' suất ' + menuById(mid).name);
+        renderAll();
+      }));
+      wireKitchenItems();
+    }
+    function wireKitchenItems(){
+      $$('#view-bep [data-k]').forEach(b => b.addEventListener('click', () => {
+        const [oid, ix, ns] = b.dataset.k.split(':');
+        const o = ORDERS.find(x => x.id === oid);
+        const it = o.items[+ix];
+        it.st = ns;
+        hbApi('kitchen', {orderId: o.id, mid: it.mid, st: ns});
+        if(ns === 'xong'){ feedPush('chef', 'green', 'Bếp báo xong: ' + menuById(it.mid).name + ' ×' + it.qty, 'Đơn ' + o.id + ' · ' + banLabel(o.table)); playBell('done'); speakLater(tableSpeak(o.table) + ', món ' + menuById(it.mid).name + ' đã xong.', 800); }
+        renderAll();
+      }));
+    }
     function rKitchen(){
       const os = activeOrders().filter(o => o.items.some(i => i.st !== 'xong')).sort((a,b) => a.at - b.at);
       if(!os.length){
-        $('#view-bep').innerHTML = bepBarHTML() + '<div class="panel g-empty"><div style="display:flex;justify-content:center;color:var(--green)">' + IC.check.replace('<svg','<svg width="46" height="46"') + '</div><div class="big">Bếp đang trống</div><p style="margin:0">Chưa có món nào chờ nấu. Đơn mới từ khách quét QR sẽ hiện ngay tại đây.</p></div>';
-        wireBepBar();
+        $('#view-bep').innerHTML = bepBarHTML() + bepModeBarHTML() + '<div class="panel g-empty"><div style="display:flex;justify-content:center;color:var(--green)">' + IC.check.replace('<svg','<svg width="46" height="46"') + '</div><div class="big">Bếp đang trống</div><p style="margin:0">Chưa có món nào chờ nấu. Đơn mới từ khách quét QR sẽ hiện ngay tại đây.</p></div>';
+        wireBepBar(); wireBepModeBar();
         return;
       }
-      $('#view-bep').innerHTML = bepBarHTML() + '<div class="kitchen-grid">' + os.map(o => {
+      if(bepMode === 'mon'){ rKitchenMon(os); return; }
+      $('#view-bep').innerHTML = bepBarHTML() + bepModeBarHTML() + '<div class="kitchen-grid">' + os.map(o => {
         const st = orderStatus(o);
         const mins = Math.round((Date.now() - o.at) / MIN);
         const fresh = (typeof kwOrderFresh === 'function' && kwOrderFresh(o.id));
@@ -1015,18 +1093,10 @@
             return '<div class="k-item' + (it.st === 'xong' ? ' done' : '') + '"><span class="qty">' + it.qty + '×</span><div class="nm"><b>' + esc(m.name) + '</b>' + (it.note ? '<span>' + esc(it.note) + '</span>' : '<span style="color:var(--muted);font-weight:500">Nấu ~' + m.time + ' phút</span>') + '</div>' + btn + '</div>';
           }).join('') + '</div>';
       }).join('') + '</div>';
-      wireBepBar();
+      wireBepBar(); wireBepModeBar();
       $$('#view-bep [data-kprint]').forEach(b => b.addEventListener('click', () => printKitchen(b.dataset.kprint)));
       $$('#view-bep [data-kack]').forEach(b => b.addEventListener('click', () => { kwAckOrder(b.dataset.kack); toast('Đã nhận đơn ' + b.dataset.kack + ' — bếp bắt đầu nấu'); }));
-      $$('#view-bep [data-k]').forEach(b => b.addEventListener('click', () => {
-        const [oid, ix, ns] = b.dataset.k.split(':');
-        const o = ORDERS.find(x => x.id === oid);
-        const it = o.items[+ix];
-        it.st = ns;
-        hbApi('kitchen', {orderId: o.id, mid: it.mid, st: ns});
-        if(ns === 'xong'){ feedPush('chef', 'green', 'Bếp báo xong: ' + menuById(it.mid).name + ' ×' + it.qty, 'Đơn ' + o.id + ' · ' + banLabel(o.table)); playBell('done'); speakLater(tableSpeak(o.table) + ', món ' + menuById(it.mid).name + ' đã xong.', 800); }
-        renderAll();
-      }));
+      wireKitchenItems();
     }
 
     /* ================== ĐƠN HÀNG ================== */
