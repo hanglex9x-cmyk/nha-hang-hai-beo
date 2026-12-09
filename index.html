@@ -2342,9 +2342,20 @@
           dayWage: Number(r.LuongNgay) || 0, allow: Number(r.PhuCapThang) || 0,
           pin: String(r.PIN == null || r.PIN === '' ? '1234' : r.PIN).replace(/^'/, '')
         }));
-        // Tài khoản có SĐT ở máy này mà Sheet chưa có (tạo lúc mất mạng / dữ liệu mẫu cũ) → đẩy lên trước khi Sheet ghi đè.
-        const sheetPhones = sheetStaff.map(s => s.phone);
-        const localOnly = HB.staff.filter(s => s.phone && sheetPhones.indexOf(s.phone) < 0 && !sheetStaff.some(x => x.id === s.id));
+        // GỘP theo Ma: Sheet là gốc, nhưng ô SĐT/PIN nào Sheet đang TRỐNG mà máy này có thì giữ của máy
+        // này và đẩy bổ sung lên Sheet — tránh kéo Sheet về làm mất SĐT của các tài khoản mẫu cũ (NV01–06
+        // trong Sheet chưa có SĐT) khiến cả quán không đăng nhập được bằng SĐT nữa.
+        sheetStaff.forEach(ss => {
+          const loc = HB.staff.find(s => s.id === ss.id);
+          if(loc){
+            let gap = false;
+            if(!ss.phone && loc.phone){ ss.phone = loc.phone; gap = true; }
+            if((!ss.pin || ss.pin === '1234') && loc.pin && loc.pin !== ss.pin){ ss.pin = loc.pin; gap = true; }
+            if(gap) hbStaffPush(ss);
+          }
+        });
+        // Tài khoản máy này có mà Sheet chưa có hẳn (tạo lúc mất mạng) → đẩy lên và giữ lại.
+        const localOnly = HB.staff.filter(s => s.phone && !sheetStaff.some(x => x.id === s.id) && !sheetStaff.some(x => x.phone === s.phone));
         localOnly.forEach(s => { hbStaffPush(s); sheetStaff.push(s); });
         HB.staff = sheetStaff;
         sheetStaff.forEach(s => { const n = parseInt(String(s.id).replace(/\D/g, ''), 10); if(n && n >= HB.seq.staff) HB.seq.staff = n + 1; });
@@ -2477,11 +2488,11 @@
       g.style.display = 'flex'; document.body.classList.add('hb-locked'); const a = $('#app'); if(a) a.style.visibility = 'hidden';
       const p = $('#gatePhone'); if(p) setTimeout(() => p.focus(), 60);
     }
-    function hbGateLogin(){
+    function hbGateLogin(isRetry){
       const s = HB.staff.find(x => x.phone === $('#gatePhone').value.trim() && x.pin === $('#gatePin').value.trim());
       if(!s){
-        // Chưa thấy tài khoản: có thể máy này chưa kịp kéo danh sách user mới từ Sheet → kéo lại 1 lần rồi thử đăng nhập lại.
-        if(!hbGateLogin._retried){ hbGateLogin._retried = true; const e = $('#gateErr'); if(e){ e.textContent = 'Đang đồng bộ danh sách tài khoản từ hệ thống…'; e.style.display = 'block'; } hbPullStaff().then(() => { hbGateLogin._retried = false; hbGateLogin(); }); return; }
+        // Chưa thấy tài khoản: có thể máy này chưa kịp kéo danh sách user mới từ Sheet → kéo lại ĐÚNG 1 lần rồi thử lại.
+        if(!isRetry){ const e = $('#gateErr'); if(e){ e.textContent = 'Đang đồng bộ danh sách tài khoản từ hệ thống…'; e.style.display = 'block'; } hbPullStaff().then(() => hbGateLogin(true)); return; }
         const e2 = $('#gateErr'); if(e2) e2.textContent = 'Sai số điện thoại hoặc PIN — kiểm tra lại, hoặc nhờ Quản lý kiểm tra tài khoản trong mục Nhân viên.';
         $('#gateErr').style.display = 'block'; return;
       }
@@ -2884,7 +2895,7 @@
     go('tongquan');
     if(mh && TABLES.some(t => t.id === mh[1].toUpperCase())){ QR_GUEST = true; openGuest(mh[1].toUpperCase()); }
     // Cổng đăng nhập bắt buộc: gắn nút + phím Enter, rồi xét cổng (khách QR bỏ qua nhờ QR_GUEST)
-    const gGo = $('#gateGo'); if(gGo) gGo.addEventListener('click', hbGateLogin);
+    const gGo = $('#gateGo'); if(gGo) gGo.addEventListener('click', () => hbGateLogin(false));
     const gPin = $('#gatePin'); if(gPin) gPin.addEventListener('keydown', e => { if(e.key === 'Enter') hbGateLogin(); });
     const gPh = $('#gatePhone'); if(gPh) gPh.addEventListener('keydown', e => { if(e.key === 'Enter'){ const p = $('#gatePin'); if(p) p.focus(); } });
     hbGateEval();
