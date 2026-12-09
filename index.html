@@ -2249,7 +2249,7 @@
       return rec;
     }
     /* ================== ĐỒNG BỘ ĐA THIẾT BỊ — POLLING PHÍA QUẢN TRỊ ==================
-       Khi có API_URL và KHÔNG ở phía khách: cứ 10 giây máy quản trị/bếp gọi action 'poll'
+       Khi có API_URL và KHÔNG ở phía khách: cứ 4 giây máy quản trị/bếp gọi action 'poll'
        (GET) lấy đơn + chi tiết + lời gọi chưa xử lý từ Sheet rồi gộp vào ORDERS/CALLS local.
        LUẬT GỘP (giữ đơn giản, cố định):
        - Đơn chưa có local → thêm mới (món lạ không có trong MENU của máy này thì bỏ qua).
@@ -2325,8 +2325,8 @@
       hbPollBusy = true;
       hbApiGet('poll', {since: HB_POLL_SINCE}).then(r => { if(r && r.ok) hbMergeRemote(r); }).catch(() => {}).then(() => { hbPollBusy = false; });
     }
-    setInterval(hbPoll, 10000);
-    setTimeout(hbPoll, 4000);
+    setInterval(hbPoll, 4000);
+    setTimeout(hbPoll, 1500);
 
     /* ---- Đăng nhập nhân viên bằng SĐT + PIN, phân quyền ---- */
     HB.staff.forEach((s, i) => { if(!s.phone) s.phone = '090100000' + (i + 1); if(!s.pin) s.pin = '1234'; });
