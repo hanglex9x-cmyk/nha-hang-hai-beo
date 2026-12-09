@@ -1969,7 +1969,7 @@
        Sau khi deploy Code.gs, dán link /exec vào giữa hai dấu nháy dưới đây (chỉ sửa đúng 1 chỗ này).
        Ô API_URL trong Thiết lập quán (lưu localStorage) nếu có giá trị sẽ GHI ĐÈ mặc định này;
        để trống ô đó thì app tự dùng HB_API_DEFAULT. Cả hai đều trống = chạy demo offline trên máy. */
-    const HB_API_DEFAULT = '';
+    const HB_API_DEFAULT = 'https://script.google.com/macros/s/AKfycbzEG3q7iGXlaSzZNIghVPKMAVwQKkib15hACRg_hljpibXHSxwbSa893WFF563HPX7jpw/exec';
     try { SHOP.apiUrl = localStorage.getItem('haibeo_api_url') || HB_API_DEFAULT; } catch(e){ SHOP.apiUrl = HB_API_DEFAULT; }
     const ingById = id => HB.ings.find(i => i.id === id);
     function dishCost(mid){ return (HB.bom[mid] || []).reduce((s, r) => { const g = ingById(r[0]); return s + (g && g.price ? g.price * r[1] : 0); }, 0); }
