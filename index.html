@@ -1826,6 +1826,7 @@
         }
       });
       aiDetached = [];
+      if(typeof syncAI === 'function') syncAI();
     }
     function openGuest(tid){
       gTable = tid; gScreen = tid ? 'menu' : 'pick';
@@ -2361,6 +2362,7 @@
         sheetStaff.forEach(s => { const n = parseInt(String(s.id).replace(/\D/g, ''), 10); if(n && n >= HB.seq.staff) HB.seq.staff = n + 1; });
         hbSave();
         if(CUR_USER){ const me = HB.staff.find(s => s.id === CUR_USER.id); if(me) CUR_USER = me; }
+        if(typeof syncAI === 'function') syncAI();
         return true;
       }).catch(() => { hbStaffPullBusy = false; return false; });
     }
@@ -2460,6 +2462,7 @@
     function syncUserBtn(){
       const b = $('#btnUser');
       if(b) b.innerHTML = IC.users.replace('<svg', '<svg width="17" height="17"') + '<span>' + (CUR_USER ? esc(CUR_USER.name) + ' · ' + esc(CUR_USER.role) + ' — Đổi người' : 'Đăng nhập nhân viên') + '</span>';
+      if(typeof syncAI === 'function') syncAI();
     }
     function openLogin(){
       openSheet('<div style="display:flex;align-items:center;gap:10px"><h3>Đăng nhập nhân viên</h3><button class="btn btn-ghost btn-sm" style="margin-left:auto" data-close="1">Đóng</button></div>' +
@@ -2669,6 +2672,16 @@
       return '<div class="panel" style="margin-top:16px;border:1.5px solid var(--brand)"><div class="panel-h"><h2>AI nhận xét</h2><span class="sub">· tự động từ dữ liệu thật của quán</span></div><div style="padding:2px 18px 15px;font-size:14px;line-height:1.7">' + bullets.map(b => '<div>• ' + b + '</div>').join('') + '</div></div>';
     }
     /* ---------- Giao diện chat ---------- */
+    /* PHÂN QUYỀN TRỢ LÝ AI (chốt 09/12 16:23 — user phát hiện nhân viên Order mở được AI xem doanh thu):
+       AI trả lời từ dữ liệu nội bộ (doanh thu, lãi, khách VIP, công nợ) nên CHỈ vai Quản lý mới
+       thấy nút AI và hỏi được. Vai khác: ẩn hẳn nút, chặn cả ở hàm gửi câu hỏi (phòng thủ 2 lớp). */
+    function aiAllowed(){ return typeof CUR_USER !== 'undefined' && !!CUR_USER && CUR_USER.role === 'Quản lý'; }
+    function syncAI(){
+      const fab = $('#aiFab'), panel = $('#aiPanel');
+      const ok = aiAllowed() && !guestActive();
+      if(fab) fab.style.display = ok ? '' : 'none';
+      if(panel && !ok) panel.classList.remove('open');
+    }
     const AI_CHIPS = ['Doanh thu hôm nay?', 'Món bán chạy?', 'Sắp hết nguyên liệu nào?', 'Báo cáo ngày', 'Gợi ý khuyến mãi'];
     function aiPush(html, me){
       if(guestActive()) return;
@@ -2681,7 +2694,7 @@
       box.scrollTop = box.scrollHeight;
     }
     function aiSend(text){
-      if(guestActive()) return;
+      if(guestActive() || !aiAllowed()) return;
       const inp = $('#aiInput');
       const q = (text || (inp ? inp.value : '') || '').trim();
       if(!q) return;
@@ -2692,12 +2705,13 @@
     $('#aiChips').innerHTML = AI_CHIPS.map(c => '<button data-aiq="' + c + '">' + c + '</button>').join('');
     $$('#aiChips [data-aiq]').forEach(b => b.addEventListener('click', () => aiSend(b.dataset.aiq)));
     $('#aiFab').addEventListener('click', () => {
-      if(guestActive()) return;
+      if(guestActive() || !aiAllowed()){ syncAI(); return; }
       $('#aiPanel').classList.add('open');
       if(!$('#aiMsgs').children.length) aiPush('Chào anh/chị, tôi là <b>Trợ lý AI Hải Béo</b>. Tôi đọc dữ liệu thật của quán (đơn hàng, kho, khách, sổ quỹ) để trả lời — thử bấm một gợi ý bên dưới hoặc gõ câu hỏi.', false);
       $('#aiInput').focus();
     });
     $('#aiClose').addEventListener('click', () => $('#aiPanel').classList.remove('open'));
+    syncAI();
     $('#aiSend').addEventListener('click', () => aiSend());
     $('#aiInput').addEventListener('keydown', e => { if(e.key === 'Enter') aiSend(); });
 
