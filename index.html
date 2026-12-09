@@ -2250,7 +2250,7 @@
           '<div class="stat"><div class="lbl">' + IC.wallet + 'Quỹ lương tháng này (tạm tính)</div><div class="val">' + fmt(totSal) + '</div><div class="delta">ngày công × lương ngày + phụ cấp</div></div>' +
         '</div>' +
         '<div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Phân quyền theo vai trò</h2></div>' +
-        '<p style="margin:0;font-size:13.5px;line-height:1.65;color:var(--ink)">Mỗi nhân viên đăng nhập bằng <b>SĐT + PIN</b> của mình ở cổng đăng nhập. Vai trò quyết định người đó được thấy gì: <b>Quản lý</b> thấy tất cả · <b>Thu ngân</b> dùng các mục vận hành + khách hàng · <b>Order</b> chỉ thấy Bàn + Đơn hàng · <b>Bếp</b> chỉ thấy màn hình Bếp. Muốn đổi vai, SĐT hoặc PIN cho ai: bấm <b>Sửa</b> ở dòng của người đó trong bảng dưới. Thêm người mới: nút <b>Thêm nhân viên</b>.</p></div>' +
+        '<p style="margin:0;font-size:13.5px;line-height:1.65;color:var(--ink)">Mỗi nhân viên đăng nhập bằng <b>SĐT + PIN</b> của mình ở cổng đăng nhập. Vai trò quyết định người đó được thấy gì: <b>Quản lý</b> thấy tất cả · <b>Thu ngân</b> dùng các mục vận hành + khách hàng · <b>Order</b> chỉ thấy Bàn + Đơn hàng · <b>Bếp</b> chỉ thấy màn hình Bếp. Muốn đổi vai, SĐT hoặc PIN cho ai: bấm <b>Sửa</b> ở dòng của người đó trong bảng dưới. Thêm người mới: nút <b>Thêm nhân viên</b>. Tài khoản tạo/sửa ở đây <b>tự đồng bộ lên Google Sheet</b> — nhân viên chỉ cần mở app trên máy của mình và tải lại trang là đăng nhập được bằng SĐT + PIN vừa tạo.</p></div>' +
         '<div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Danh sách nhân viên — tài khoản, phân quyền & lương tháng ' + ym.slice(5) + '/' + ym.slice(0, 4) + '</h2><button class="btn btn-brand btn-sm" id="staffAdd" style="margin-left:auto">' + IC.plus + ' Thêm nhân viên</button></div>' +
         '<div style="overflow-x:auto"><table class="bills"><tr><th>Nhân viên</th><th>Vai trò</th><th>Tài khoản đăng nhập</th><th class="num">Lương / ngày</th><th class="num">Phụ cấp / tháng</th><th class="num">Ngày công</th><th class="num">Lương tháng</th><th></th></tr>' + rows + '</table></div></div>' +
         '<div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Chấm công</h2></div>' +
@@ -2258,7 +2258,7 @@
         '<div style="overflow-x:auto"><table class="bills"><tr><th>Nhân viên</th><th class="num">Trạng thái ngày</th></tr>' + attRows + '</table></div></div>';
       $('#staffAdd').addEventListener('click', () => staffForm(null));
       $$('#view-nhanvien [data-sedit]').forEach(b => b.addEventListener('click', () => staffForm(HB.staff.find(s => s.id === b.dataset.sedit))));
-      $$('#view-nhanvien [data-sdel]').forEach(b => b.addEventListener('click', () => { HB.staff = HB.staff.filter(s => s.id !== b.dataset.sdel); hbSave(); renderAll(); toast('Đã xóa nhân viên ' + b.dataset.sdel); }));
+      $$('#view-nhanvien [data-sdel]').forEach(b => b.addEventListener('click', () => { const delId = b.dataset.sdel; HB.staff = HB.staff.filter(s => s.id !== delId); hbSave(); hbApi('delstaff', {id: delId}); renderAll(); toast('Đã xóa nhân viên ' + delId + ' (đã xóa cả trên Google Sheet)'); }));
       $('#attDate').addEventListener('change', e => { attDate = e.target.value || todayStr(); rNhanVien(); });
       $$('#view-nhanvien [data-att]').forEach(b => b.addEventListener('click', () => {
         const [sid, st] = b.dataset.att.split('|');
@@ -2280,8 +2280,9 @@
       $('#sfSave').addEventListener('click', () => {
         const name = $('#sfName').value.trim(); if(!name){ toast('Nhập họ tên nhân viên', true); return; }
         const data = {name, role: $('#sfRole').value, dayWage: parseInt($('#sfWage').value, 10) || 0, allow: parseInt($('#sfAllow').value, 10) || 0, phone: $('#sfPhone').value.trim(), pin: $('#sfPin').value.trim() || '1234'};
-        if(s) Object.assign(s, data); else HB.staff.push(Object.assign({id: 'NV' + String(HB.seq.staff++).padStart(2, '0')}, data));
-        hbSave(); closeModal(); renderAll(); toast('Đã lưu nhân viên ' + name);
+        let obj = s;
+        if(s) Object.assign(s, data); else { obj = Object.assign({id: 'NV' + String(HB.seq.staff++).padStart(2, '0')}, data); HB.staff.push(obj); }
+        hbSave(); hbStaffPush(obj); closeModal(); renderAll(); toast('Đã lưu nhân viên ' + name + ' — tài khoản đã đồng bộ lên Google Sheet, nhân viên mở app trên máy của mình (tải lại trang) là đăng nhập được');
       });
     }
 
@@ -2318,6 +2319,42 @@
       }
       return rec;
     }
+    /* ===== TÀI KHOẢN NHÂN VIÊN — ĐỒNG BỘ 2 CHIỀU VỚI GOOGLE SHEET (chốt 09/12 chiều) =====
+       Trước đây HB.staff chỉ nằm trong localStorage của từng máy: Quản lý tạo user trên máy
+       mình thì máy nhân viên không có tài khoản → không đăng nhập được. Nay: tạo/sửa thì đẩy
+       ngay lên Sheet (savestaff), xóa thì delstaff, và mọi máy tự kéo danh sách tài khoản từ
+       Sheet về khi mở app + mỗi 60 giây → tạo ở máy này, máy khác đăng nhập được. */
+    function hbStaffRow(s){
+      return {Ma: s.id, HoTen: s.name, VaiTro: s.role, LuongNgay: s.dayWage || 0, PhuCapThang: s.allow || 0, PIN: "'" + (s.pin || '1234'), SDT: "'" + (s.phone || '')};
+    }
+    function hbStaffPush(s){ if(s) hbApi('savestaff', {row: hbStaffRow(s)}); }
+    let hbStaffPullBusy = false;
+    function hbPullStaff(){
+      if(!SHOP.apiUrl || hbStaffPullBusy || typeof fetch !== 'function') return Promise.resolve(false);
+      hbStaffPullBusy = true;
+      return fetch(SHOP.apiUrl + '?action=getdata').then(r => r.json()).then(j => {
+        hbStaffPullBusy = false;
+        const rows = (j && j.data && j.data.staff) || [];
+        if(!rows.length) return false;
+        const sheetStaff = rows.filter(r => r.Ma).map(r => ({
+          id: String(r.Ma), name: String(r.HoTen || r.Ma), role: String(r.VaiTro || 'Order'),
+          phone: String(r.SDT == null ? '' : r.SDT).replace(/^'/, ''),
+          dayWage: Number(r.LuongNgay) || 0, allow: Number(r.PhuCapThang) || 0,
+          pin: String(r.PIN == null || r.PIN === '' ? '1234' : r.PIN).replace(/^'/, '')
+        }));
+        // Tài khoản có SĐT ở máy này mà Sheet chưa có (tạo lúc mất mạng / dữ liệu mẫu cũ) → đẩy lên trước khi Sheet ghi đè.
+        const sheetPhones = sheetStaff.map(s => s.phone);
+        const localOnly = HB.staff.filter(s => s.phone && sheetPhones.indexOf(s.phone) < 0 && !sheetStaff.some(x => x.id === s.id));
+        localOnly.forEach(s => { hbStaffPush(s); sheetStaff.push(s); });
+        HB.staff = sheetStaff;
+        sheetStaff.forEach(s => { const n = parseInt(String(s.id).replace(/\D/g, ''), 10); if(n && n >= HB.seq.staff) HB.seq.staff = n + 1; });
+        hbSave();
+        if(CUR_USER){ const me = HB.staff.find(s => s.id === CUR_USER.id); if(me) CUR_USER = me; }
+        return true;
+      }).catch(() => { hbStaffPullBusy = false; return false; });
+    }
+    hbPullStaff();
+    setInterval(hbPullStaff, 60000);
     /* ================== ĐỒNG BỘ ĐA THIẾT BỊ — POLLING PHÍA QUẢN TRỊ ==================
        Khi có API_URL và KHÔNG ở phía khách: cứ 4 giây máy quản trị/bếp gọi action 'poll'
        (GET) lấy đơn + chi tiết + lời gọi chưa xử lý từ Sheet rồi gộp vào ORDERS/CALLS local.
@@ -2442,7 +2479,12 @@
     }
     function hbGateLogin(){
       const s = HB.staff.find(x => x.phone === $('#gatePhone').value.trim() && x.pin === $('#gatePin').value.trim());
-      if(!s){ $('#gateErr').style.display = 'block'; return; }
+      if(!s){
+        // Chưa thấy tài khoản: có thể máy này chưa kịp kéo danh sách user mới từ Sheet → kéo lại 1 lần rồi thử đăng nhập lại.
+        if(!hbGateLogin._retried){ hbGateLogin._retried = true; const e = $('#gateErr'); if(e){ e.textContent = 'Đang đồng bộ danh sách tài khoản từ hệ thống…'; e.style.display = 'block'; } hbPullStaff().then(() => { hbGateLogin._retried = false; hbGateLogin(); }); return; }
+        const e2 = $('#gateErr'); if(e2) e2.textContent = 'Sai số điện thoại hoặc PIN — kiểm tra lại, hoặc nhờ Quản lý kiểm tra tài khoản trong mục Nhân viên.';
+        $('#gateErr').style.display = 'block'; return;
+      }
       $('#gateErr').style.display = 'none';
       CUR_USER = s;
       try { localStorage.setItem('haibeo_user', s.id); } catch(e){}
