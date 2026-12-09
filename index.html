@@ -40,6 +40,7 @@
       /* ---------- Layout nhân viên ---------- */
       #app{display:flex; min-height:100dvh}
       #sidebar{width:248px; flex:none; background:var(--surface); border-right:1px solid var(--line); display:flex; flex-direction:column; position:sticky; top:0; height:100dvh; z-index:30}
+      #sideNav{overflow-y:auto; flex:1 1 auto; min-height:0; padding-bottom:10px; scrollbar-width:thin}
       .brand{padding:20px 20px 14px; display:flex; gap:12px; align-items:center}
       .brand-mark{width:44px;height:44px;border-radius:13px;background:linear-gradient(135deg,#F0681F,#C33D08);display:grid;place-items:center;color:#fff;box-shadow:var(--shadow-sm)}
       .brand-mark svg{width:26px;height:26px}
@@ -847,7 +848,7 @@
       {k:'kho', label:'Kho nguyên liệu', ic:'box', title:'Kho nguyên liệu', sub:'Tồn kho · định lượng món · tự trừ kho khi thanh toán · cảnh báo sắp hết'},
       {k:'khach', label:'Khách hàng', ic:'users', title:'Khách hàng thân thiết', sub:'Tích điểm · hạng thẻ · công nợ khách hàng'},
       {k:'soquy', label:'Sổ quỹ', ic:'wallet', title:'Sổ quỹ thu chi', sub:'Phiếu thu / chi hằng ngày — gồm tiền điện, tiền nước'},
-      {k:'nhanvien', label:'Nhân viên', ic:'team', title:'Nhân viên & chấm công', sub:'Danh sách nhân viên · chấm công · tính lương tháng'}
+      {k:'nhanvien', label:'Nhân viên', ic:'team', title:'Nhân viên, phân quyền & chấm công', sub:'Tài khoản đăng nhập theo vai (SĐT + PIN) · chấm công · tính lương tháng'}
     ];
     let curView = 'tongquan';
     function kitchenCount(){
@@ -2167,7 +2168,7 @@
     function attOf(sid, ym){ return HB.attend.filter(a => a.sid === sid && a.date.slice(0, 7) === ym).reduce((s, a) => s + (a.st === 'lam' ? 1 : a.st === 'nua' ? 0.5 : 0), 0); }
     function rNhanVien(){
       const ym = monthStr();
-      const rows = HB.staff.map(s => { const days = attOf(s.id, ym); const sal = Math.round(days * s.dayWage) + s.allow; return '<tr><td><b>' + esc(s.name) + '</b><div style="color:var(--muted);font-size:12.5px">' + s.id + (s.phone ? ' · ' + esc(s.phone) : '') + '</div></td><td><span class="chip brand">' + esc(s.role) + '</span></td><td class="num">' + fmt(s.dayWage) + '</td><td class="num">' + fmt(s.allow) + '</td><td class="num"><b>' + days + '</b> công</td><td class="num"><b>' + fmt(sal) + '</b></td><td class="num"><button class="btn btn-ghost btn-sm" data-sedit="' + s.id + '">Sửa</button> <button class="btn btn-ghost btn-sm" style="color:var(--red)" data-sdel="' + s.id + '">Xóa</button></td></tr>'; }).join('');
+      const rows = HB.staff.map(s => { const days = attOf(s.id, ym); const sal = Math.round(days * s.dayWage) + s.allow; return '<tr><td><b>' + esc(s.name) + '</b><div style="color:var(--muted);font-size:12.5px">' + s.id + '</div></td><td><span class="chip brand">' + esc(s.role) + '</span></td><td><div style="font-weight:700">' + esc(s.phone || '—') + '</div><div style="color:var(--muted);font-size:12.5px">PIN: ' + esc(s.pin || '1234') + '</div></td><td class="num">' + fmt(s.dayWage) + '</td><td class="num">' + fmt(s.allow) + '</td><td class="num"><b>' + days + '</b> công</td><td class="num"><b>' + fmt(sal) + '</b></td><td class="num"><button class="btn btn-ghost btn-sm" data-sedit="' + s.id + '">Sửa</button> <button class="btn btn-ghost btn-sm" style="color:var(--red)" data-sdel="' + s.id + '">Xóa</button></td></tr>'; }).join('');
       const totSal = HB.staff.reduce((s, x) => s + Math.round(attOf(x.id, ym) * x.dayWage) + x.allow, 0);
       const attRows = HB.staff.map(s => {
         const cur = (HB.attend.find(a => a.sid === s.id && a.date === attDate) || {}).st || '';
@@ -2178,8 +2179,10 @@
           '<div class="stat"><div class="lbl">' + IC.team + 'Nhân viên</div><div class="val">' + HB.staff.length + '</div><div class="delta">đang trong danh sách</div></div>' +
           '<div class="stat"><div class="lbl">' + IC.wallet + 'Quỹ lương tháng này (tạm tính)</div><div class="val">' + fmt(totSal) + '</div><div class="delta">ngày công × lương ngày + phụ cấp</div></div>' +
         '</div>' +
-        '<div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Danh sách & lương tháng ' + ym.slice(5) + '/' + ym.slice(0, 4) + '</h2><button class="btn btn-brand btn-sm" id="staffAdd" style="margin-left:auto">' + IC.plus + ' Thêm nhân viên</button></div>' +
-        '<div style="overflow-x:auto"><table class="bills"><tr><th>Nhân viên</th><th>Vai trò</th><th class="num">Lương / ngày</th><th class="num">Phụ cấp / tháng</th><th class="num">Ngày công</th><th class="num">Lương tháng</th><th></th></tr>' + rows + '</table></div></div>' +
+        '<div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Phân quyền theo vai trò</h2></div>' +
+        '<p style="margin:0;font-size:13.5px;line-height:1.65;color:var(--ink)">Mỗi nhân viên đăng nhập bằng <b>SĐT + PIN</b> của mình ở cổng đăng nhập. Vai trò quyết định người đó được thấy gì: <b>Quản lý</b> thấy tất cả · <b>Thu ngân</b> dùng các mục vận hành + khách hàng · <b>Order</b> chỉ thấy Bàn + Đơn hàng · <b>Bếp</b> chỉ thấy màn hình Bếp. Muốn đổi vai, SĐT hoặc PIN cho ai: bấm <b>Sửa</b> ở dòng của người đó trong bảng dưới. Thêm người mới: nút <b>Thêm nhân viên</b>.</p></div>' +
+        '<div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Danh sách nhân viên — tài khoản, phân quyền & lương tháng ' + ym.slice(5) + '/' + ym.slice(0, 4) + '</h2><button class="btn btn-brand btn-sm" id="staffAdd" style="margin-left:auto">' + IC.plus + ' Thêm nhân viên</button></div>' +
+        '<div style="overflow-x:auto"><table class="bills"><tr><th>Nhân viên</th><th>Vai trò</th><th>Tài khoản đăng nhập</th><th class="num">Lương / ngày</th><th class="num">Phụ cấp / tháng</th><th class="num">Ngày công</th><th class="num">Lương tháng</th><th></th></tr>' + rows + '</table></div></div>' +
         '<div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Chấm công</h2></div>' +
         '<div class="field" style="max-width:220px"><label>Ngày chấm công</label><input id="attDate" type="date" value="' + attDate + '"></div>' +
         '<div style="overflow-x:auto"><table class="bills"><tr><th>Nhân viên</th><th class="num">Trạng thái ngày</th></tr>' + attRows + '</table></div></div>';
