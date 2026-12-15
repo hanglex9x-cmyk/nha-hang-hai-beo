@@ -756,7 +756,8 @@
       NIGHT_PRICE_OVR = JSON.parse(localStorage.getItem('haibeo_night_prices') || '{}') || {};
       MENU_OVERRIDE = localStorage.getItem('haibeo_menu_override') || 'auto';
     } catch(e){}
-    function hmToMin(hm){ const p = String(hm || '').split(':'); return (+p[0] || 0) * 60 + (+p[1] || 0); }
+    function normHM(v){ if(v == null) return null; const m = String(v).replace(/^'/, '').match(/(\d{1,2}):(\d{2})/); return m ? String(+m[1]).padStart(2, '0') + ':' + m[2] : null; }
+    function hmToMin(hm){ const n = normHM(hm); if(!n) return 0; const p = n.split(':'); return (+p[0]) * 60 + (+p[1]); }
     function menuModeByClock(d){
       d = d || new Date();
       const now = d.getHours() * 60 + d.getMinutes();
@@ -2520,7 +2521,7 @@
         if(!r || !r.ok || !Array.isArray(r.config)) return false;
         const kv = {}; r.config.forEach(row => { if(row.Khoa) kv[row.Khoa] = row.GiaTri; });
         let changed = false;
-        const cfg = {dayFrom: kv.MenuNgayTu || MENU_CFG.dayFrom, nightFrom: kv.MenuDemTu || MENU_CFG.nightFrom, nightTo: kv.MenuDemDen || MENU_CFG.nightTo};
+        const cfg = {dayFrom: normHM(kv.MenuNgayTu) || MENU_CFG.dayFrom, nightFrom: normHM(kv.MenuDemTu) || MENU_CFG.nightFrom, nightTo: normHM(kv.MenuDemDen) || MENU_CFG.nightTo};
         if(JSON.stringify(cfg) !== JSON.stringify(MENU_CFG)){ MENU_CFG = cfg; changed = true; }
         if(kv.GiaMenuDem){
           try { const ovr = JSON.parse(kv.GiaMenuDem) || {}; if(JSON.stringify(ovr) !== JSON.stringify(NIGHT_PRICE_OVR)){ NIGHT_PRICE_OVR = ovr; changed = true; } } catch(e){}
@@ -2537,9 +2538,9 @@
     function hbSaveMenuConfig(){
       if(!SHOP.apiUrl) return;
       hbApi('saveconfig', {rows: [
-        {Khoa:'MenuNgayTu', GiaTri:MENU_CFG.dayFrom},
-        {Khoa:'MenuDemTu', GiaTri:MENU_CFG.nightFrom},
-        {Khoa:'MenuDemDen', GiaTri:MENU_CFG.nightTo},
+        {Khoa:'MenuNgayTu', GiaTri:"'" + MENU_CFG.dayFrom},
+        {Khoa:'MenuDemTu', GiaTri:"'" + MENU_CFG.nightFrom},
+        {Khoa:'MenuDemDen', GiaTri:"'" + MENU_CFG.nightTo},
         {Khoa:'GiaMenuDem', GiaTri:JSON.stringify(NIGHT_PRICE_OVR)}
       ]});
     }
