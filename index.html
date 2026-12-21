@@ -1094,7 +1094,8 @@
         '<div style="margin-top:12px"><div class="bill-sum"><span>Tạm tính</span><span>' + fmt(sub) + '</span></div>' +
         '<div class="bill-sum"><span>VAT 8%</span><span>' + fmt(withVAT(sub) - sub) + '</span></div>' +
         '<div class="bill-sum total"><span>Tổng thanh toán</span><span>' + fmt(withVAT(sub)) + '</span></div></div>' +
-        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:14px"><button class="btn btn-ghost" data-act="staff-add">Thêm món</button><button class="btn btn-brand" data-act="pay">Thanh toán</button></div>';
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:14px"><button class="btn btn-ghost" data-act="staff-add">Thêm món</button><button class="btn btn-brand" data-act="pay">Thanh toán</button></div>' +
+        '<button class="btn btn-ghost" style="width:100%;margin-top:9px" data-act="kprint">In phiếu bếp (chỉ món mới chưa in)</button>';
       }
       openSheet('<div style="display:flex;align-items:center;gap:10px"><h3>' + tid.replace('B','Bàn ') + '</h3><span class="chip gray">' + t.seats + ' chỗ · ' + t.zone + '</span><button class="btn btn-ghost btn-sm" style="margin-left:auto" data-close="1">Đóng</button></div><div style="height:10px"></div>' + body);
       const q = s => $('#modalRoot ' + s);
@@ -1102,6 +1103,7 @@
       const g = q('[data-act="guest"]'); if(g) g.addEventListener('click', () => { closeModal(); openGuest(tid); });
       const sa = q('[data-act="staff-add"]'); if(sa) sa.addEventListener('click', () => staffAddItems(tid));
       const pay = q('[data-act="pay"]'); if(pay) pay.addEventListener('click', () => openPay(tid));
+      const kp = q('[data-act="kprint"]'); if(kp) kp.addEventListener('click', () => { let printed = false; os.forEach(o => { if(printKitchen(o.id)) printed = true; }); if(printed) openTable(tid); });
     }
 
     /* ================== BẾP (KDS) ==================
@@ -1197,7 +1199,7 @@
         const mins = Math.round((Date.now() - o.at) / MIN);
         const fresh = (typeof kwOrderFresh === 'function' && kwOrderFresh(o.id));
         return '<div class="panel k-order' + (st.k === 'moi' ? ' new' : '') + (fresh ? ' flash-new' : '') + '">' +
-          '<div class="k-head"><div class="k-head-top"><span class="tno">' + banLabel(o.table) + '</span><time class="' + (mins >= 15 ? 'late' : '') + '">' + mins + '′</time></div><div class="k-head-sub"><span class="chip ' + st.chip + '">' + st.label + '</span><span class="chip gray">' + o.id + ' · ' + o.src + '</span><span class="k-actions">' + (fresh && !kitchenReadOnly() ? '<button class="btn btn-brand btn-sm" data-kack="' + o.id + '">Đã nhận đơn</button>' : '') + '<button class="btn btn-ghost btn-sm" data-kprint="' + o.id + '">In phiếu bếp</button></span></div></div>' +
+          '<div class="k-head"><div class="k-head-top"><span class="tno">' + banLabel(o.table) + '</span><time class="' + (mins >= 15 ? 'late' : '') + '">' + mins + '′</time></div><div class="k-head-sub"><span class="chip ' + st.chip + '">' + st.label + '</span><span class="chip gray">' + o.id + ' · ' + o.src + '</span><span class="k-actions">' + (fresh && !kitchenReadOnly() ? '<button class="btn btn-brand btn-sm" data-kack="' + o.id + '">Đã nhận đơn</button>' : '') + (kitchenNewItems(o).length ? '<button class="btn btn-ghost btn-sm" data-kprint="' + o.id + '">In phiếu bếp (' + kitchenNewItems(o).reduce((s,x) => s + x.n, 0) + ' món mới)</button>' : '<button class="btn btn-ghost btn-sm" data-kprintall="' + o.id + '">In lại toàn bộ phiếu bếp</button>') + '</span></div></div>' +
           (o.note ? '<div style="padding:9px 15px 0;font-size:13px;color:var(--amber);font-weight:700">Ghi chú cả đơn: ' + esc(o.note) + '</div>' : '') +
           o.items.map((it, ix) => {
             const m = menuById(it.mid);
@@ -1210,7 +1212,8 @@
           }).join('') + '</div>';
       }).join('') + '</div>';
       wireBepBar(); wireBepModeBar();
-      $$('#view-bep [data-kprint]').forEach(b => b.addEventListener('click', () => printKitchen(b.dataset.kprint)));
+      $$('#view-bep [data-kprint]').forEach(b => b.addEventListener('click', () => { printKitchen(b.dataset.kprint); renderAll(); }));
+      $$('#view-bep [data-kprintall]').forEach(b => b.addEventListener('click', () => { printKitchen(b.dataset.kprintall, true); renderAll(); }));
       $$('#view-bep [data-kack]').forEach(b => b.addEventListener('click', () => { kwAckOrder(b.dataset.kack); toast('Đã nhận đơn ' + b.dataset.kack + ' — bếp bắt đầu nấu'); }));
       wireKitchenItems();
     }
@@ -1264,19 +1267,26 @@
         entries.forEach(([mid, q]) => { const ni = $('#modalRoot [data-noteinp="' + mid + '"]'); const dish = avail.find(m => m.id === mid); o.items.push({mid, qty:q, price: dish ? dish.price : menuById(mid).price, note: ni ? ni.value.trim() : '', st:'cho'}); const m = menuById(mid); if(m) m.sold += q; });
         hbApi('saveorder', {order: o});
         feedPush('receipt', 'brand', 'Đơn ' + o.id + ' · ' + tid.replace('B','Bàn ') + ' thêm món', 'Nhân viên tạo tại quầy');
-        closeModal(); renderAll(); openTable(tid);
-        toast('Đã gửi ' + entries.reduce((s,[,q]) => s + q, 0) + ' món vào bếp');
+        renderAll();
+        const nMon = entries.reduce((s,[,q]) => s + q, 0);
+        openSheet('<div style="text-align:center;padding:8px 0 2px"><div class="big" style="font-size:19px;font-weight:800">Đã gửi bếp ' + nMon + ' món · ' + banLabel(tid) + '</div>' +
+          '<p style="color:var(--muted);font-size:13.5px;margin:8px 0 0;line-height:1.6">Bấm <b>In phiếu bếp ngay</b> để in phiếu món vừa gọi ra máy in bếp (chỉ in món mới, không in lại món cũ).<br>Điện thoại cũng in được: chọn máy in POS cùng WiFi với quán khi hộp in hiện lên.</p></div>' +
+          '<div class="sheet-actions"><button class="btn btn-brand" style="width:100%" id="printNowBtn">' + IC.printer.replace('class="ic"','width="16" height="16"') + ' In phiếu bếp ngay</button>' +
+          '<button class="btn btn-ghost" style="width:100%;margin-top:9px" id="backTableBtn">Về chi tiết bàn</button></div>');
+        $('#printNowBtn').addEventListener('click', () => { printKitchen(o.id); });
+        $('#backTableBtn').addEventListener('click', () => openTable(tid));
       });
     }
 
     /* ================== THANH TOÁN + HÓA ĐƠN ================== */
     let payMethod = 'Chuyển khoản', cashGiven = 0;
     let payCustId = '', payDiscount = 0, usePtsFlag = false;
-    let payVatRate = 8; // VAT chọn lúc thanh toán: 8% mặc định, khách quen lấy hóa đơn thì 10% (chốt 15/12/2026)
+    let payVatRate = 8; // VAT chọn lúc thanh toán: 0/8/10% (chốt 15+21/12/2026)
+    let payDiscPct = 0; // giảm giá % trên tổng đã gồm VAT, nhân viên nhập lúc thanh toán (chốt 21/12/2026)
     function openPay(tid){
       const os = ordersOfTable(tid);
       const sub = tableDue(tid);
-      payVatRate = 8;
+      payVatRate = 8; payDiscPct = 0;
       let total = withVATRate(sub, payVatRate);
       payMethod = 'Chuyển khoản'; cashGiven = 0;
       payCustId = ''; payDiscount = 0; usePtsFlag = false;
@@ -1287,9 +1297,12 @@
         os.map(o => o.items.map(it => { const m = menuById(it.mid); return '<div class="bill-line"><span class="q">' + it.qty + '×</span><span>' + esc(m.name) + '</span><span class="p">' + fmt(itemPrice(it) * it.qty) + '</span></div>'; }).join('')).join('') +
         '<div class="bill-sum" style="margin-top:8px"><span>Tạm tính</span><span>' + fmt(sub) + '</span></div>' +
         '<div class="bill-sum" id="payVatLine"><span>VAT 8%</span><span>' + fmt(total - sub) + '</span></div>' +
+        '<div class="bill-sum" id="payDiscLine" style="display:none;color:var(--green)"><span>Giảm giá 0%</span><span>−0đ</span></div>' +
         '<div class="bill-sum total" id="payTotalLine"><span>Tổng thanh toán</span><span>' + fmt(total) + '</span></div>' +
         '<div class="field" style="margin-top:14px"><label>Thuế VAT</label><div class="seg" id="payVatSeg">' +
         '<button data-vat="0">VAT 0%</button><button data-vat="8" class="active">VAT 8%</button><button data-vat="10">VAT 10% (khách lấy hóa đơn)</button></div></div>' +
+        '<div class="field" style="margin-top:14px"><label>Giảm giá (%)</label><div style="display:flex;gap:8px;align-items:center"><input id="payDiscPct" type="number" inputmode="decimal" min="0" max="100" step="1" value="0" style="width:96px"><div class="seg" id="payDiscSeg">' +
+        [0,5,10,15,20].map(p => '<button data-disc="' + p + '"' + (p === 0 ? ' class="active"' : '') + '>' + p + '%</button>').join('') + '</div></div></div>' +
         '<div class="field" style="margin-top:14px"><label>Hình thức thanh toán</label><div class="pay-methods">' +
         methods.map(([m, ic]) => '<button data-pm="' + m + '" class="' + (m === payMethod ? 'active' : '') + '">' + IC[ic] + m + '</button>').join('') + '</div></div>' +
         '<div class="field" style="margin-top:12px"><label>Khách hàng thân thiết (không bắt buộc)</label><select id="payCust"><option value="">— Khách lẻ —</option>' + HB.customers.map(c => '<option value="' + c.id + '">' + esc(c.name) + ' · ' + esc(c.phone) + ' · ' + c.points.toLocaleString('vi-VN') + ' điểm' + (c.debt ? ' · đang nợ ' + fmt(c.debt) : '') + '</option>').join('') + '</select></div>' +
@@ -1307,30 +1320,38 @@
       $$('#modalRoot [data-pm]').forEach(b => b.addEventListener('click', () => { payMethod = b.dataset.pm; syncMethod(); syncPay(); }));
       $('#cashIn').addEventListener('input', e => {
         cashGiven = +e.target.value || 0;
-        $('#cashBack').textContent = cashGiven >= total ? 'Tiền thừa trả khách: ' + fmt(cashGiven - total) : (cashGiven ? 'Còn thiếu ' + fmt(total - cashGiven) : '');
+        const payNow = total - Math.round(total * payDiscPct / 100); $('#cashBack').textContent = cashGiven >= payNow ? 'Tiền thừa trả khách: ' + fmt(cashGiven - payNow) : (cashGiven ? 'Còn thiếu ' + fmt(payNow - cashGiven) : '');
       });
       syncMethod();
       let lastQrTotal = total;
       const syncPay = () => {
         total = withVATRate(sub, payVatRate);
+        const discAmt = Math.round(total * payDiscPct / 100);
+        const payable0 = total - discAmt;
         $('#payVatLine').innerHTML = '<span>VAT ' + payVatRate + '%</span><span>' + fmt(total - sub) + '</span>';
-        $('#payTotalLine').innerHTML = '<span>Tổng thanh toán</span><span>' + fmt(total) + '</span>';
+        const dl = $('#payDiscLine');
+        if(dl){ dl.style.display = discAmt ? '' : 'none'; dl.innerHTML = '<span>Giảm giá ' + payDiscPct + '%</span><span>−' + fmt(discAmt) + '</span>'; }
+        $('#payTotalLine').innerHTML = '<span>Tổng thanh toán</span><span>' + fmt(payable0) + '</span>';
+        $$('#payDiscSeg [data-disc]').forEach(b => b.classList.toggle('active', +b.dataset.disc === payDiscPct));
         $$('#payVatSeg [data-vat]').forEach(b => b.classList.toggle('active', +b.dataset.vat === payVatRate));
-        const qa = $('#payQrAmt'); if(qa) qa.textContent = fmt(total);
-        if(total !== lastQrTotal){ lastQrTotal = total; drawPayQR(total); }
-        if(cashGiven) $('#cashBack').textContent = cashGiven >= total ? 'Tiền thừa trả khách: ' + fmt(cashGiven - total) : 'Còn thiếu ' + fmt(total - cashGiven);
+        const qa = $('#payQrAmt'); if(qa) qa.textContent = fmt(payable0);
+        if(payable0 !== lastQrTotal){ lastQrTotal = payable0; drawPayQR(payable0); }
+        if(cashGiven) $('#cashBack').textContent = cashGiven >= payable0 ? 'Tiền thừa trả khách: ' + fmt(cashGiven - payable0) : 'Còn thiếu ' + fmt(payable0 - cashGiven);
         const c = payCustId ? cusById(payCustId) : null;
         $('#ptsField').classList.toggle('hidden', !c);
-        payDiscount = (c && usePtsFlag) ? Math.min(c.points * 1000, total) : 0;
+        payDiscount = (c && usePtsFlag) ? Math.min(c.points * 1000, payable0) : 0;
         $('#ptsInfo').textContent = c ? ('· đang có ' + c.points.toLocaleString('vi-VN') + ' điểm' + (payDiscount ? ' → giảm ' + fmt(payDiscount) : '')) : '';
-        $('#payConfirm').textContent = payMethod === 'Ghi nợ' ? 'Ghi nợ ' + fmt(total - payDiscount) + ' vào công nợ khách' : 'Xác nhận đã thu ' + fmt(total - payDiscount);
+        $('#payConfirm').textContent = payMethod === 'Ghi nợ' ? 'Ghi nợ ' + fmt(payable0 - payDiscount) + ' vào công nợ khách' : 'Xác nhận đã thu ' + fmt(payable0 - payDiscount);
       };
       $$('#payVatSeg [data-vat]').forEach(b => b.addEventListener('click', () => { payVatRate = +b.dataset.vat; syncPay(); }));
+      const discInp = $('#payDiscPct');
+      if(discInp) discInp.addEventListener('input', () => { const v = parseFloat(discInp.value); payDiscPct = isNaN(v) ? 0 : Math.min(100, Math.max(0, v)); syncPay(); });
+      $$('#payDiscSeg [data-disc]').forEach(b => b.addEventListener('click', () => { payDiscPct = +b.dataset.disc; if(discInp) discInp.value = payDiscPct; syncPay(); }));
       $('#payCust').addEventListener('change', e => { payCustId = e.target.value; syncPay(); });
       $('#payUsePts').addEventListener('change', e => { usePtsFlag = e.target.checked; syncPay(); });
       syncPay();
       $('#payConfirm').addEventListener('click', () => {
-        if(payMethod === 'Tiền mặt' && cashGiven && cashGiven < total - payDiscount){ toast('Khách đưa chưa đủ tiền', true); return; }
+        if(payMethod === 'Tiền mặt' && cashGiven && cashGiven < total - Math.round(total * payDiscPct / 100) - payDiscount){ toast('Khách đưa chưa đủ tiền', true); return; }
         if(payMethod === 'Ghi nợ' && !payCustId){ toast('Ghi nợ cần chọn khách hàng thân thiết trước', true); return; }
         finishPay(tid, os, sub, total);
       });
@@ -1347,28 +1368,29 @@
       };
     }
     function finishPay(tid, os, sub, total){
-      const bill = {id:'HD' + (billSeq++), table:tid, at:Date.now(), total, vatRate: payVatRate, method:payMethod, chan: chanOf(os[0]), ptsDiscount: payDiscount || 0,
+      const discAmt = Math.round(total * payDiscPct / 100);
+      const bill = {id:'HD' + (billSeq++), table:tid, at:Date.now(), total, vatRate: payVatRate, discountPct: payDiscPct, discountAmt: discAmt, method:payMethod, chan: chanOf(os[0]), ptsDiscount: payDiscount || 0,
         code: payCode || newOrderCode(), inAt: os.length ? Math.min.apply(null, os.map(o => o.at)) : Date.now(), outAt: Date.now(),
         by: CUR_USER ? CUR_USER.name : '', custName: payCustId && cusById(payCustId) ? cusById(payCustId).name : '', custTier: payCustId && cusById(payCustId) ? tierOf(cusById(payCustId)).label : ''};
       BILLS.push(bill);
       /* Backend payOrder_ cần: orders = danh sách mã đơn của bàn, customerId, discount, payMethod
          (bill chỉ là bản in phía khách, id HD… không phải mã đơn). */
-      hbApi('payorder', {bill, orders: os.map(o => o.id), customerId: payCustId || '', discount: payDiscount || 0, payMethod: payMethod, total: total, vatRate: payVatRate});
+      hbApi('payorder', {bill, orders: os.map(o => o.id), customerId: payCustId || '', discount: payDiscount || 0, payMethod: payMethod, total: total - discAmt, vatRate: payVatRate});
       os.forEach(o => { o.paid = true; o.vatRate = payVatRate; });
       deductStock(os);
       const cust = payCustId ? cusById(payCustId) : null;
       if(cust){
-        const paidAmt = total - (payDiscount || 0);
+        const paidAmt = total - discAmt - (payDiscount || 0);
         if(payDiscount) cust.points = Math.max(0, cust.points - Math.round(payDiscount / 1000));
         if(payMethod === 'Ghi nợ') cust.debt += paidAmt;
         cust.spent += paidAmt;
         cust.points += Math.floor(paidAmt / 10000);
         hbSave();
       }
-      if(payMethod !== 'Ghi nợ') hbCashAdd('thu', 'Doanh thu bán hàng', total - (payDiscount || 0), 'Hóa đơn ' + bill.id + ' · ' + tid.replace('B','Bàn ') + (cust ? ' · ' + cust.name : ''), 'Thu ngân');
+      if(payMethod !== 'Ghi nợ') hbCashAdd('thu', 'Doanh thu bán hàng', total - discAmt - (payDiscount || 0), 'Hóa đơn ' + bill.id + ' · ' + tid.replace('B','Bàn ') + (cust ? ' · ' + cust.name : ''), 'Thu ngân');
       const tb = TABLES.find(t => t.id === tid); if(tb) tb.billReq = false;
       const ci = CALLS.findIndex(c => c.table === tid); if(ci >= 0){ const doneCall2 = CALLS[ci]; CALLS.splice(ci, 1); if(doneCall2.rid) hbApi('calldone', {id: doneCall2.rid}); }
-      feedPush('money', 'green', 'Thu ' + fmt(total) + ' · ' + tid.replace('B','Bàn '), payMethod + ' · ' + bill.id);
+      feedPush('money', 'green', 'Thu ' + fmt(total - discAmt - (payDiscount || 0)) + ' · ' + tid.replace('B','Bàn '), payMethod + ' · ' + bill.id + (discAmt ? ' · giảm ' + payDiscPct + '%' : ''));
       renderAll();
       showReceipt(bill, os, sub, total);
     }
@@ -1380,7 +1402,8 @@
         '<div class="bill-sum" style="margin-top:8px"><span>Tạm tính</span><span>' + fmt(sub) + '</span></div>' +
         '<div class="bill-sum"><span>VAT ' + (bill.vatRate != null ? bill.vatRate : 8) + '%</span><span>' + fmt(total - sub) + '</span></div>' +
         '<div class="bill-sum total" style="border-color:#241A12"><span>TỔNG CỘNG</span><span>' + fmt(total) + '</span></div>' +
-        (bill.ptsDiscount ? '<div class="bill-sum"><span>Giảm từ điểm tích lũy</span><span>−' + fmt(bill.ptsDiscount) + '</span></div><div class="bill-sum"><span>Khách trả thực tế</span><span>' + fmt(bill.total - bill.ptsDiscount) + '</span></div>' : '') +
+        (bill.discountAmt ? '<div class="bill-sum" style="color:var(--green)"><span>Giảm giá ' + bill.discountPct + '%</span><span>−' + fmt(bill.discountAmt) + '</span></div>' : '') +
+        ((bill.discountAmt || bill.ptsDiscount) ? (bill.ptsDiscount ? '<div class="bill-sum"><span>Giảm từ điểm tích lũy</span><span>−' + fmt(bill.ptsDiscount) + '</span></div>' : '') + '<div class="bill-sum"><span>Khách trả thực tế</span><span>' + fmt(bill.total - (bill.discountAmt || 0) - bill.ptsDiscount) + '</span></div>' : '') +
         '<div class="bill-sum"><span>Hình thức</span><span>' + bill.method + (bill.method === 'Tiền mặt' && cashGiven ? ' · khách đưa ' + fmt(cashGiven) + ' · thừa ' + fmt(cashGiven - total) : '') + '</span></div>' +
         '<div style="text-align:center;margin-top:14px;color:#857463">Cảm ơn anh/chị đã ghé ' + esc(SHOP.name) + '!<br>Hẹn gặp lại lần sau.</div></div>' +
         '<div class="sheet-actions">' +
@@ -1419,10 +1442,11 @@
           '<div class="phr"></div>' +
           '<div class="pr"><span>Tạm tính</span><span>' + fmt(sub) + '</span></div>' +
           '<div class="pr"><span>VAT ' + (bill.vatRate != null ? bill.vatRate : 8) + '%</span><span>' + fmt(total - sub) + '</span></div>' +
+          (bill.discountAmt ? '<div class="pr"><span>Giảm giá ' + bill.discountPct + '%</span><span>-' + fmt(bill.discountAmt) + '</span></div>' : '') +
           (bill.ptsDiscount ? '<div class="pr"><span>Giảm từ điểm tích lũy</span><span>-' + fmt(bill.ptsDiscount) + '</span></div>' : '') +
-          '<div class="pr tot"><span>TỔNG CỘNG</span><span>' + fmt(total - (bill.ptsDiscount || 0)) + '</span></div>' +
+          '<div class="pr tot"><span>TỔNG CỘNG</span><span>' + fmt(total - (bill.discountAmt || 0) - (bill.ptsDiscount || 0)) + '</span></div>' +
           '<div class="pr"><span>Hình thức</span><span>' + bill.method + '</span></div>' +
-          (bill.method === 'Tiền mặt' && cashGiven ? '<div class="pr"><span>Khách đưa</span><span>' + fmt(cashGiven) + '</span></div><div class="pr"><span>Tiền thừa</span><span>' + fmt(cashGiven - (total - (bill.ptsDiscount || 0))) + '</span></div>' : '') +
+          (bill.method === 'Tiền mặt' && cashGiven ? '<div class="pr"><span>Khách đưa</span><span>' + fmt(cashGiven) + '</span></div><div class="pr"><span>Tiền thừa</span><span>' + fmt(cashGiven - (total - (bill.discountAmt || 0) - (bill.ptsDiscount || 0))) + '</span></div>' : '') +
           '<div class="phr"></div>' +
           '<div class="pc">Cảm ơn quý khách, hẹn gặp lại!</div>' +
           (SHOP.wifi ? '<div class="pc">WiFi: ' + esc(SHOP.wifi) + '</div>' : '') +
@@ -1437,7 +1461,7 @@
       openSheet('<div style="display:flex;align-items:center;gap:10px"><h3>Phiếu in máy POS · ' + bill.id + '</h3><button class="btn btn-ghost btn-sm" style="margin-left:auto" data-close="1">Đóng</button></div>' +
         '<p style="color:var(--muted);font-size:13.5px;margin:4px 0 0">Phiếu khổ nhiệt đúng nội dung sẽ ra từ máy in POS của quán.</p>' +
         '<div style="background:var(--surface2);border-radius:14px;padding:16px 8px;margin-top:12px;overflow-x:auto">' + posReceiptHTML(bill, os, sub, total, true) + '</div>' +
-        '<p style="font-size:12.5px;color:var(--muted);margin-top:12px">Bấm <b>In ngay</b> (hoặc Ctrl+P trên máy tính) rồi chọn máy in POS của quán — bản in chỉ gồm phiếu này, đúng khổ giấy đã chọn, không kèm phần còn lại của trang.</p>' +
+        '<p style="font-size:12.5px;color:var(--muted);margin-top:12px;line-height:1.65">Bấm <b>In ngay</b> rồi chọn máy in POS của quán — bản in chỉ gồm phiếu này, đúng khổ giấy đã chọn. <b>Điện thoại in được như máy tính:</b> điện thoại và máy in POS cùng WiFi của quán, khi hộp in hiện lên chọn đúng máy in POS (Android chọn máy in mạng/dịch vụ in của hãng máy in, iPhone chọn qua AirPrint nếu máy in hỗ trợ).</p>' +
         '<div class="sheet-actions">' +
           '<div class="paper-row"><span class="lbl">' + IC.printer.replace('class="ic"','width="16" height="16"') + ' Khổ giấy</span><div class="seg"><button data-paper="80"' + (posPaper === 80 ? ' class="active"' : '') + '>80mm</button><button data-paper="58"' + (posPaper === 58 ? ' class="active"' : '') + '>58mm</button></div></div>' +
           '<button class="btn btn-brand" id="printPos" style="width:100%">' + IC.printer.replace('class="ic"','width="16" height="16"') + ' In ngay ra máy POS</button>' +
@@ -1453,7 +1477,9 @@
       const txt = [SHOP.name.toUpperCase(), SHOP.address + ' · ' + SHOP.phone, '----------------------------------------',
         'Hóa đơn: ' + bill.id + ' · ' + banLabel(bill.table) + ' · ' + timeStr(bill.at) + ' ' + new Date(bill.at).toLocaleDateString('vi-VN'), '',
         ...rows, '----------------------------------------',
-        'Tạm tính: ' + fmt(sub), 'VAT ' + (bill.vatRate != null ? bill.vatRate : 8) + '%: ' + fmt(total - sub), 'TỔNG CỘNG: ' + fmt(total), 'Hình thức: ' + bill.method, '',
+        'Tạm tính: ' + fmt(sub), 'VAT ' + (bill.vatRate != null ? bill.vatRate : 8) + '%: ' + fmt(total - sub), 'TỔNG CỘNG: ' + fmt(total),
+        ...(bill.discountAmt ? ['Giảm giá ' + bill.discountPct + '%: -' + fmt(bill.discountAmt), 'Khách trả: ' + fmt(total - bill.discountAmt - (bill.ptsDiscount || 0))] : []),
+        'Hình thức: ' + bill.method, '',
         'Cảm ơn anh/chị đã ghé ' + SHOP.name + '!'].join('\n');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([txt], {type:'text/plain;charset=utf-8'}));
@@ -2793,12 +2819,18 @@
     }
     try { SHOP.bank = localStorage.getItem('haibeo_bank') || SHOP.bank; SHOP.bankAcc = localStorage.getItem('haibeo_bankacc') || SHOP.bankAcc; SHOP.bankHolder = localStorage.getItem('haibeo_bankholder') || SHOP.bankHolder; SHOP.wifi = localStorage.getItem('haibeo_wifi') || ''; } catch(e){}
     /* ---- In phiếu bếp (không giá) — dùng chung luồng in POS của quán ---- */
-    function printKitchen(oid){
-      const o = ORDERS.find(x => x.id === oid); if(!o) return;
-      const rows = o.items.map(it => '<div class="pr"><span>' + it.qty + ' x ' + esc(menuById(it.mid).name) + '</span></div>' + (it.note ? '<div class="pn">(' + esc(it.note) + ')</div>' : '')).join('');
-      $('#posArea').innerHTML = '<div class="pos' + (posPaper === 58 ? ' w58' : '') + '" style="width:' + (posPaper === 58 ? '48mm' : '72mm') + '"><div class="pc ttl">PHIẾU BẾP</div><div class="pr"><span>' + banLabel(o.table) + '</span><span>' + o.id + '</span></div><div class="pr"><span>' + timeStr(o.at) + ' · ' + new Date(o.at).toLocaleDateString('vi-VN') + '</span><span>' + chanOf(o) + '</span></div><div class="phr"></div>' + rows + (o.note ? '<div class="phr"></div><div class="pn">Ghi chú cả đơn: ' + esc(o.note) + '</div>' : '') + '<div class="phr"></div><div class="pc">' + esc(SHOP.name) + '</div></div>';
+    function kitchenNewItems(o){ return o.items.map(it => ({it, n: it.qty - (it.printedQty || 0)})).filter(x => x.n > 0); }
+    function printKitchen(oid, forceAll){
+      const o = ORDERS.find(x => x.id === oid); if(!o) return false;
+      const fresh = forceAll ? o.items.map(it => ({it, n: it.qty})) : kitchenNewItems(o);
+      if(!fresh.length){ toast('Đơn ' + o.id + ' không có món mới chưa in phiếu bếp'); return false; }
+      const isExtra = !forceAll && o.items.some(it => (it.printedQty || 0) > 0);
+      const rows = fresh.map(x => '<div class="pr"><span>' + x.n + ' x ' + esc(menuById(x.it.mid).name) + '</span></div>' + (x.it.note ? '<div class="pn">(' + esc(x.it.note) + ')</div>' : '')).join('');
+      $('#posArea').innerHTML = '<div class="pos' + (posPaper === 58 ? ' w58' : '') + '" style="width:' + (posPaper === 58 ? '48mm' : '72mm') + '"><div class="pc ttl">PHIẾU BẾP' + (isExtra ? ' · MÓN GỌI THÊM' : '') + '</div><div class="pr"><span>' + banLabel(o.table) + '</span><span>' + o.id + '</span></div><div class="pr"><span>' + timeStr(o.at) + ' · ' + new Date(o.at).toLocaleDateString('vi-VN') + '</span><span>' + chanOf(o) + '</span></div><div class="phr"></div>' + rows + (o.note ? '<div class="phr"></div><div class="pn">Ghi chú cả đơn: ' + esc(o.note) + '</div>' : '') + '<div class="phr"></div><div class="pc">' + esc(SHOP.name) + '</div></div>';
       $('#pageRule').textContent = '@media print{@page{size:' + posPaper + 'mm auto;margin:0}}';
+      o.items.forEach(it => { it.printedQty = it.qty; });
       window.print();
+      return true;
     }
     /* ---- Lọc báo cáo theo bàn / nhân viên / món + xuất CSV ---- */
     let repTable = 'all', repStaff = 'all', repDish = 'all';
