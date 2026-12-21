@@ -879,7 +879,7 @@
        it.price thì tra giá hiện tại trong MENU như trước. */
     const itemPrice = it => (it.price != null ? it.price : menuById(it.mid).price);
     const orderTotal = o => o.items.reduce((s,it) => s + itemPrice(it)*it.qty, 0);
-    const withVATRate = (sub, rate) => Math.round(sub * (1 + (rate || 8) / 100));
+    const withVATRate = (sub, rate) => Math.round(sub * (1 + (rate == null ? 8 : rate) / 100));
     const withVAT = sub => withVATRate(sub, 8);
     function banLabel(id){ const t = TABLES.find(x => x.id === id); return t ? (t.name || t.id) : String(id || '').replace('B', 'Bàn '); }
     const activeOrders = () => ORDERS.filter(o => !o.paid);
@@ -1125,6 +1125,7 @@
         rKitchen();
       }));
     }
+    const kitchenReadOnly = () => !!(CUR_USER && CUR_USER.role === 'Order');
     function rKitchenMon(os){
       // Gộp các món đang chờ/đang nấu theo mã món; mỗi món giữ danh sách từng bàn để ra món riêng.
       const groups = {};
@@ -1150,18 +1151,19 @@
         const entries = g.entries.slice().sort((a, b) => a.o.at - b.o.at).map(e => {
           const w = Math.round((Date.now() - e.o.at) / MIN);
           let btn = '';
-          if(e.it.st === 'cho') btn = '<button class="btn btn-brand btn-sm" data-k="' + e.o.id + ':' + e.ix + ':nau">Nhận nấu</button>';
+          if(kitchenReadOnly()) btn = e.it.st === 'cho' ? '<span class="chip red">Chờ nấu</span>' : '<span class="chip brand">Đang nấu</span>';
+          else if(e.it.st === 'cho') btn = '<button class="btn btn-brand btn-sm" data-k="' + e.o.id + ':' + e.ix + ':nau">Nhận nấu</button>';
           else btn = '<button class="btn btn-green btn-sm" data-k="' + e.o.id + ':' + e.ix + ':xong">Ra món</button>';
           return '<div class="k-item"><span class="qty">' + e.it.qty + '×</span><div class="nm"><b>' + banLabel(e.o.table) + '</b>' + (e.it.note ? '<span>' + esc(e.it.note) + '</span>' : '<span style="color:var(--muted);font-weight:500">vào đơn ' + w + '′ trước · ' + e.o.id + '</span>') + '</div>' + btn + '</div>';
         }).join('');
         return '<div class="panel k-order" style="margin-bottom:14px">' +
           '<div class="k-head"><div class="k-head-top"><span class="tno" style="font-size:16.5px">' + esc(m.name) + '</span><span class="qty" style="font-weight:800;background:var(--brand-soft,#FFEDD5);color:var(--brand);border-radius:9px;padding:4px 11px;font-size:15px">' + (g.cho + g.nau) + ' suất</span><time class="' + (wait >= 15 ? 'late' : '') + '">' + wait + '′</time></div>' +
           '<div class="k-head-sub"><span class="chip gray">' + esc(m.cat) + ' · nấu ~' + m.time + ' phút</span>' + (g.cho ? '<span class="chip red">Chờ nấu ' + g.cho + '</span>' : '') + (g.nau ? '<span class="chip brand">Đang nấu ' + g.nau + '</span>' : '') + (g.done ? '<span class="chip green">Đã ra ' + g.done + '/' + g.total + '</span>' : '') +
-          (g.cho ? '<span class="k-actions"><button class="btn btn-brand btn-sm" data-kbatch="' + g.mid + '">Nhận nấu tất cả (' + g.cho + ' suất)</button></span>' : '') + '</div>' +
+          (g.cho && !kitchenReadOnly() ? '<span class="k-actions"><button class="btn btn-brand btn-sm" data-kbatch="' + g.mid + '">Nhận nấu tất cả (' + g.cho + ' suất)</button></span>' : '') + '</div>' +
           '<div style="height:6px;background:var(--surface2);border-radius:99px;overflow:hidden;margin-top:9px"><div style="height:100%;width:' + pct + '%;background:var(--green)"></div></div></div>' +
           entries + '</div>';
       }).join('');
-      $('#view-bep').innerHTML = bepBarHTML() + bepModeBarHTML() + html;
+      $('#view-bep').innerHTML = bepBarHTML() + bepModeBarHTML() + (kitchenReadOnly() ? '<div class="panel" style="padding:11px 16px;margin-bottom:14px;font-size:13.5px"><b>Chế độ xem cho nhân viên order</b> — theo dõi món khách đã gọi và tiến độ ra món; bếp là người bấm Nhận nấu / Ra món.</div>' : '') + html;
       wireBepBar(); wireBepModeBar();
       $$('#view-bep [data-kbatch]').forEach(b => b.addEventListener('click', () => {
         const mid = b.dataset.kbatch; let n = 0;
@@ -1185,22 +1187,23 @@
     function rKitchen(){
       const os = activeOrders().filter(o => o.items.some(i => i.st !== 'xong')).sort((a,b) => a.at - b.at);
       if(!os.length){
-        $('#view-bep').innerHTML = bepBarHTML() + bepModeBarHTML() + '<div class="panel g-empty"><div style="display:flex;justify-content:center;color:var(--green)">' + IC.check.replace('<svg','<svg width="46" height="46"') + '</div><div class="big">Bếp đang trống</div><p style="margin:0">Chưa có món nào chờ nấu. Đơn mới từ khách quét QR sẽ hiện ngay tại đây.</p></div>';
+        $('#view-bep').innerHTML = bepBarHTML() + bepModeBarHTML() + (kitchenReadOnly() ? '<div class="panel" style="padding:11px 16px;margin-bottom:14px;font-size:13.5px"><b>Chế độ xem cho nhân viên order</b> — theo dõi món khách đã gọi và tiến độ ra món; bếp là người bấm Nhận nấu / Ra món.</div>' : '') + '<div class="panel g-empty"><div style="display:flex;justify-content:center;color:var(--green)">' + IC.check.replace('<svg','<svg width="46" height="46"') + '</div><div class="big">Bếp đang trống</div><p style="margin:0">Chưa có món nào chờ nấu. Đơn mới từ khách quét QR sẽ hiện ngay tại đây.</p></div>';
         wireBepBar(); wireBepModeBar();
         return;
       }
       if(bepMode === 'mon'){ rKitchenMon(os); return; }
-      $('#view-bep').innerHTML = bepBarHTML() + bepModeBarHTML() + '<div class="kitchen-grid">' + os.map(o => {
+      $('#view-bep').innerHTML = bepBarHTML() + bepModeBarHTML() + (kitchenReadOnly() ? '<div class="panel" style="padding:11px 16px;margin-bottom:14px;font-size:13.5px"><b>Chế độ xem cho nhân viên order</b> — theo dõi món khách đã gọi và tiến độ ra món; bếp là người bấm Nhận nấu / Ra món.</div>' : '') + '<div class="kitchen-grid">' + os.map(o => {
         const st = orderStatus(o);
         const mins = Math.round((Date.now() - o.at) / MIN);
         const fresh = (typeof kwOrderFresh === 'function' && kwOrderFresh(o.id));
         return '<div class="panel k-order' + (st.k === 'moi' ? ' new' : '') + (fresh ? ' flash-new' : '') + '">' +
-          '<div class="k-head"><div class="k-head-top"><span class="tno">' + banLabel(o.table) + '</span><time class="' + (mins >= 15 ? 'late' : '') + '">' + mins + '′</time></div><div class="k-head-sub"><span class="chip ' + st.chip + '">' + st.label + '</span><span class="chip gray">' + o.id + ' · ' + o.src + '</span><span class="k-actions">' + (fresh ? '<button class="btn btn-brand btn-sm" data-kack="' + o.id + '">Đã nhận đơn</button>' : '') + '<button class="btn btn-ghost btn-sm" data-kprint="' + o.id + '">In phiếu bếp</button></span></div></div>' +
+          '<div class="k-head"><div class="k-head-top"><span class="tno">' + banLabel(o.table) + '</span><time class="' + (mins >= 15 ? 'late' : '') + '">' + mins + '′</time></div><div class="k-head-sub"><span class="chip ' + st.chip + '">' + st.label + '</span><span class="chip gray">' + o.id + ' · ' + o.src + '</span><span class="k-actions">' + (fresh && !kitchenReadOnly() ? '<button class="btn btn-brand btn-sm" data-kack="' + o.id + '">Đã nhận đơn</button>' : '') + '<button class="btn btn-ghost btn-sm" data-kprint="' + o.id + '">In phiếu bếp</button></span></div></div>' +
           (o.note ? '<div style="padding:9px 15px 0;font-size:13px;color:var(--amber);font-weight:700">Ghi chú cả đơn: ' + esc(o.note) + '</div>' : '') +
           o.items.map((it, ix) => {
             const m = menuById(it.mid);
             let btn = '';
-            if(it.st === 'cho') btn = '<button class="btn btn-brand btn-sm" data-k="' + o.id + ':' + ix + ':nau">Nhận nấu</button>';
+            if(kitchenReadOnly()) btn = it.st === 'cho' ? '<span class="chip red">Chờ nấu</span>' : it.st === 'nau' ? '<span class="chip brand">Đang nấu</span>' : '<span class="chip green">Đã ra</span>';
+            else if(it.st === 'cho') btn = '<button class="btn btn-brand btn-sm" data-k="' + o.id + ':' + ix + ':nau">Nhận nấu</button>';
             else if(it.st === 'nau') btn = '<button class="btn btn-green btn-sm" data-k="' + o.id + ':' + ix + ':xong">Ra món</button>';
             else btn = '<span class="chip green">Đã ra</span>';
             return '<div class="k-item' + (it.st === 'xong' ? ' done' : '') + '"><span class="qty">' + it.qty + '×</span><div class="nm"><b>' + esc(m.name) + '</b>' + (it.note ? '<span>' + esc(it.note) + '</span>' : '<span style="color:var(--muted);font-weight:500">Nấu ~' + m.time + ' phút</span>') + '</div>' + btn + '</div>';
@@ -1286,7 +1289,7 @@
         '<div class="bill-sum" id="payVatLine"><span>VAT 8%</span><span>' + fmt(total - sub) + '</span></div>' +
         '<div class="bill-sum total" id="payTotalLine"><span>Tổng thanh toán</span><span>' + fmt(total) + '</span></div>' +
         '<div class="field" style="margin-top:14px"><label>Thuế VAT</label><div class="seg" id="payVatSeg">' +
-        '<button data-vat="8" class="active">VAT 8%</button><button data-vat="10">VAT 10% (khách lấy hóa đơn)</button></div></div>' +
+        '<button data-vat="0">VAT 0%</button><button data-vat="8" class="active">VAT 8%</button><button data-vat="10">VAT 10% (khách lấy hóa đơn)</button></div></div>' +
         '<div class="field" style="margin-top:14px"><label>Hình thức thanh toán</label><div class="pay-methods">' +
         methods.map(([m, ic]) => '<button data-pm="' + m + '" class="' + (m === payMethod ? 'active' : '') + '">' + IC[ic] + m + '</button>').join('') + '</div></div>' +
         '<div class="field" style="margin-top:12px"><label>Khách hàng thân thiết (không bắt buộc)</label><select id="payCust"><option value="">— Khách lẻ —</option>' + HB.customers.map(c => '<option value="' + c.id + '">' + esc(c.name) + ' · ' + esc(c.phone) + ' · ' + c.points.toLocaleString('vi-VN') + ' điểm' + (c.debt ? ' · đang nợ ' + fmt(c.debt) : '') + '</option>').join('') + '</select></div>' +
@@ -1375,7 +1378,7 @@
       openSheet('<div class="receipt"><div class="rc-head">' + (SHOP.logo ? '<img src="' + SHOP.logo + '" alt="Logo ' + esc(SHOP.name) + '" style="width:58px;height:58px;object-fit:contain;margin:0 auto 6px">' : '') + '<b>' + esc(SHOP.name) + '</b><div>' + esc(SHOP.address) + ' · ' + esc(SHOP.phone) + '</div><div style="margin-top:6px;font-weight:700">HÓA ĐƠN THANH TOÁN · ' + bill.id + '</div><div>' + tid.replace('B','Bàn ') + ' · ' + timeStr(bill.at) + ' · ' + new Date(bill.at).toLocaleDateString('vi-VN') + '</div></div>' +
         lines +
         '<div class="bill-sum" style="margin-top:8px"><span>Tạm tính</span><span>' + fmt(sub) + '</span></div>' +
-        '<div class="bill-sum"><span>VAT ' + (bill.vatRate || 8) + '%</span><span>' + fmt(total - sub) + '</span></div>' +
+        '<div class="bill-sum"><span>VAT ' + (bill.vatRate != null ? bill.vatRate : 8) + '%</span><span>' + fmt(total - sub) + '</span></div>' +
         '<div class="bill-sum total" style="border-color:#241A12"><span>TỔNG CỘNG</span><span>' + fmt(total) + '</span></div>' +
         (bill.ptsDiscount ? '<div class="bill-sum"><span>Giảm từ điểm tích lũy</span><span>−' + fmt(bill.ptsDiscount) + '</span></div><div class="bill-sum"><span>Khách trả thực tế</span><span>' + fmt(bill.total - bill.ptsDiscount) + '</span></div>' : '') +
         '<div class="bill-sum"><span>Hình thức</span><span>' + bill.method + (bill.method === 'Tiền mặt' && cashGiven ? ' · khách đưa ' + fmt(cashGiven) + ' · thừa ' + fmt(cashGiven - total) : '') + '</span></div>' +
@@ -1388,10 +1391,12 @@
       fillPOS(bill, os, sub, total);
       $('#dlBill').addEventListener('click', () => downloadBill(bill, os, sub, total));
       $('#posBtn').addEventListener('click', () => showPOS(bill, os, sub, total));
-      $$('#modalRoot [data-paper]').forEach(b => b.addEventListener('click', () => { posPaper = +b.dataset.paper; $$('#modalRoot [data-paper]').forEach(x => x.classList.toggle('active', x === b)); fillPOS(bill, os, sub, total); }));
+      $$('#modalRoot [data-paper]').forEach(b => b.addEventListener('click', () => { setPosPaper(+b.dataset.paper); $$('#modalRoot [data-paper]').forEach(x => x.classList.toggle('active', x === b)); fillPOS(bill, os, sub, total); }));
       $('#finishBtn').addEventListener('click', () => { closeModal(); toast('Đã đóng ' + tid.replace('B','Bàn ') + ' · bàn trống, sẵn sàng đón khách'); });
     }
-    let posPaper = 80; // khổ giấy máy in POS: 80mm hoặc 58mm
+    let posPaper = 80; // khổ giấy máy in POS: 80mm hoặc 58mm — phiếu bếp in cùng khổ này
+    try { const pp = parseInt(localStorage.getItem('haibeo_pos_paper'), 10); if(pp === 58 || pp === 80) posPaper = pp; } catch(e){}
+    function setPosPaper(v){ posPaper = v; try { localStorage.setItem('haibeo_pos_paper', String(v)); } catch(e){} }
     function posReceiptHTML(bill, os, sub, total, screen){
       const rows = os.map(o => o.items.map(it => { const m = menuById(it.mid); return '<div class="pr"><span>' + esc(m.name) + '</span><span>' + fmt(itemPrice(it) * it.qty) + '</span></div><div class="pn">' + it.qty + ' x ' + fmt(m.price) + '</div>' + (it.note ? '<div class="pn"><i>(' + esc(it.note) + ')</i></div>' : ''); }).join('')).join('');
       return '<div class="pos' + (posPaper === 58 ? ' w58' : '') + (screen ? ' pos-screen' : '') + '" style="width:' + (posPaper === 58 ? '48mm' : '72mm') + '">' +
@@ -1413,12 +1418,11 @@
           rows +
           '<div class="phr"></div>' +
           '<div class="pr"><span>Tạm tính</span><span>' + fmt(sub) + '</span></div>' +
-          '<div class="pr"><span>VAT ' + (bill.vatRate || 8) + '%</span><span>' + fmt(total - sub) + '</span></div>' +
+          '<div class="pr"><span>VAT ' + (bill.vatRate != null ? bill.vatRate : 8) + '%</span><span>' + fmt(total - sub) + '</span></div>' +
           (bill.ptsDiscount ? '<div class="pr"><span>Giảm từ điểm tích lũy</span><span>-' + fmt(bill.ptsDiscount) + '</span></div>' : '') +
           '<div class="pr tot"><span>TỔNG CỘNG</span><span>' + fmt(total - (bill.ptsDiscount || 0)) + '</span></div>' +
           '<div class="pr"><span>Hình thức</span><span>' + bill.method + '</span></div>' +
           (bill.method === 'Tiền mặt' && cashGiven ? '<div class="pr"><span>Khách đưa</span><span>' + fmt(cashGiven) + '</span></div><div class="pr"><span>Tiền thừa</span><span>' + fmt(cashGiven - (total - (bill.ptsDiscount || 0))) + '</span></div>' : '') +
-          (bill.method === 'Chuyển khoản' ? '<div class="pc" style="margin-top:6px"><img src="' + vietqrURL(total - (bill.ptsDiscount || 0), bill.code || bill.id) + '" alt="VietQR" style="width:34mm;height:34mm;object-fit:contain"></div><div class="pc">Quét VietQR để thanh toán · ' + esc(SHOP.bankHolder || '') + '</div>' : '') +
           '<div class="phr"></div>' +
           '<div class="pc">Cảm ơn quý khách, hẹn gặp lại!</div>' +
           (SHOP.wifi ? '<div class="pc">WiFi: ' + esc(SHOP.wifi) + '</div>' : '') +
@@ -1439,7 +1443,7 @@
           '<button class="btn btn-brand" id="printPos" style="width:100%">' + IC.printer.replace('class="ic"','width="16" height="16"') + ' In ngay ra máy POS</button>' +
           '<div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:9px"><button class="btn btn-ghost" id="dlPos">Tải phiếu (.txt)</button><button class="btn btn-ghost" id="backBill">Quay lại hóa đơn</button></div>' +
         '</div>');
-      $$('#modalRoot [data-paper]').forEach(b => b.addEventListener('click', () => { posPaper = +b.dataset.paper; showPOS(bill, os, sub, total); }));
+      $$('#modalRoot [data-paper]').forEach(b => b.addEventListener('click', () => { setPosPaper(+b.dataset.paper); showPOS(bill, os, sub, total); }));
       $('#printPos').addEventListener('click', () => { fillPOS(bill, os, sub, total); window.print(); });
       $('#dlPos').addEventListener('click', () => downloadBill(bill, os, sub, total));
       $('#backBill').addEventListener('click', () => showReceipt(bill, os, sub, total));
@@ -1449,7 +1453,7 @@
       const txt = [SHOP.name.toUpperCase(), SHOP.address + ' · ' + SHOP.phone, '----------------------------------------',
         'Hóa đơn: ' + bill.id + ' · ' + banLabel(bill.table) + ' · ' + timeStr(bill.at) + ' ' + new Date(bill.at).toLocaleDateString('vi-VN'), '',
         ...rows, '----------------------------------------',
-        'Tạm tính: ' + fmt(sub), 'VAT ' + (bill.vatRate || 8) + '%: ' + fmt(total - sub), 'TỔNG CỘNG: ' + fmt(total), 'Hình thức: ' + bill.method, '',
+        'Tạm tính: ' + fmt(sub), 'VAT ' + (bill.vatRate != null ? bill.vatRate : 8) + '%: ' + fmt(total - sub), 'TỔNG CỘNG: ' + fmt(total), 'Hình thức: ' + bill.method, '',
         'Cảm ơn anh/chị đã ghé ' + SHOP.name + '!'].join('\n');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([txt], {type:'text/plain;charset=utf-8'}));
@@ -2194,7 +2198,7 @@
           {id:'NL05', name:'Cá hồi', unit:'kg', stock:4, min:2, price:320000}, {id:'NL06', name:'Gạo', unit:'kg', stock:40, min:10, price:18000},
           {id:'NL07', name:'Bún / Phở khô', unit:'kg', stock:12, min:4, price:30000}, {id:'NL08', name:'Rau các loại', unit:'kg', stock:9, min:3, price:25000},
           {id:'NL09', name:'Trứng gà', unit:'quả', stock:60, min:30, price:3000}, {id:'NL10', name:'Bia hơi', unit:'lít', stock:25, min:10, price:12000},
-          {id:'NL11', name:'Cam tươi', unit:'kg', stock:8, min:3, price:30000}, {id:'NL12', name:'Gia vị / dầu ăn', unit:'bộ', stock:6, min:2, price:150000},
+          {id:'NL11', name:'Cam tươi', unit:'kg', stock:8, min:3, price:30000}, {id:'NL12', name:'Gia vị / dầu ăn', unit:'bộ', stock:6, min:2, price:150000, kind:'giavi'},
           {id:'NL13', name:'Cá lóc', unit:'kg', stock:5, min:2, price:75000}, {id:'NL14', name:'Thịt heo', unit:'kg', stock:10, min:4, price:115000},
           {id:'NL15', name:'Thịt vịt', unit:'kg', stock:15, min:4, price:75000}, {id:'NL16', name:'Ếch', unit:'kg', stock:8, min:3, price:90000},
           {id:'NL17', name:'Chim câu', unit:'con', stock:12, min:4, price:55000}, {id:'NL18', name:'Thịt bê', unit:'kg', stock:6, min:2, price:240000},
@@ -2238,7 +2242,14 @@
     function hbLoad(){ try { const raw = localStorage.getItem(HB_KEY); if(raw){ const d = JSON.parse(raw); if(d && d.ings && d.customers) return d; } } catch(e){} return null; }
     let HB = hbLoad() || hbSeed();
     function hbSave(){ try { localStorage.setItem(HB_KEY, JSON.stringify(HB)); } catch(e){} }
+    if(!Array.isArray(HB.spiceLog)) HB.spiceLog = [];
+    HB.ings.forEach(i => { if(!i.kind && /gia vị|dầu ăn|nước mắm|mì chính|bột ngọt/i.test(i.name)) i.kind = 'giavi'; });
     hbSave();
+    /* Gia vị / đồ khô không đong đếm theo món: quản lý theo kỳ (nhập kho + kiểm kê cuối kỳ
+       ra hao hụt thực tế), giá vốn món cộng khoản ước tính theo % giá bán. */
+    let SPICE_PCT = 3;
+    try { const sp = parseFloat(localStorage.getItem('haibeo_spice_pct')); if(!isNaN(sp) && sp >= 0 && sp <= 30) SPICE_PCT = sp; } catch(e){}
+    const isSpice = i => !!(i && i.kind === 'giavi');
     /* ===== HB_API_DEFAULT: URL backend Apps Script /exec mặc định của quán =====
        Sau khi deploy Code.gs, dán link /exec vào giữa hai dấu nháy dưới đây (chỉ sửa đúng 1 chỗ này).
        Ô API_URL trong Thiết lập quán (lưu localStorage) nếu có giá trị sẽ GHI ĐÈ mặc định này;
@@ -2246,8 +2257,8 @@
     const HB_API_DEFAULT = 'https://script.google.com/macros/s/AKfycbzEG3q7iGXlaSzZNIghVPKMAVwQKkib15hACRg_hljpibXHSxwbSa893WFF563HPX7jpw/exec';
     try { SHOP.apiUrl = localStorage.getItem('haibeo_api_url') || HB_API_DEFAULT; } catch(e){ SHOP.apiUrl = HB_API_DEFAULT; }
     const ingById = id => HB.ings.find(i => i.id === id);
-    function dishCost(mid){ return (HB.bom[mid] || []).reduce((s, r) => { const g = ingById(r[0]); return s + (g && g.price ? g.price * r[1] : 0); }, 0); }
-    function dishCostNote(mid){ const c = dishCost(mid); if(!c) return ''; const m = menuById(mid); return 'Giá vốn ~' + fmt(Math.round(c)) + '/phần' + (m && m.price ? ' · lãi gộp ~' + fmt(m.price - Math.round(c)) : ''); }
+    function dishCost(mid){ return (HB.bom[mid] || []).reduce((s, r) => { const g = ingById(r[0]); return s + (g && g.price && !isSpice(g) ? g.price * r[1] : 0); }, 0); }
+    function dishCostNote(mid){ const c = dishCost(mid); const m = menuById(mid); const spice = (m && m.price && SPICE_PCT > 0) ? Math.round(m.price * SPICE_PCT / 100) : 0; if(!c && !spice) return ''; const tot = Math.round(c) + spice; return 'Giá vốn ~' + fmt(tot) + '/phần' + (spice ? ' (đã gồm gia vị ~' + SPICE_PCT + '% ≈ ' + fmt(spice) + ')' : '') + (m && m.price ? ' · lãi gộp ~' + fmt(m.price - tot) : ''); }
     const cusById = id => HB.customers.find(c => c.id === id);
     const lowStock = () => HB.ings.filter(i => i.stock <= i.min);
     function tierOf(c){
@@ -2263,7 +2274,7 @@
         o.hbStock = true; changed = true;
         o.items.forEach(it => (HB.bom[it.mid] || []).forEach(([iid, q]) => {
           const ing = ingById(iid);
-          if(ing) ing.stock = Math.max(0, Math.round((ing.stock - q * it.qty) * 100) / 100);
+          if(ing && !isSpice(ing)) ing.stock = Math.max(0, Math.round((ing.stock - q * it.qty) * 100) / 100);
         }));
       });
       if(changed) hbSave();
@@ -2278,13 +2289,25 @@
     function rKho(){
       const low = lowStock();
       const rows = HB.ings.map(i =>
-        '<tr><td><b>' + i.id + '</b> · ' + esc(i.name) + '</td><td>' + i.unit + '</td><td class="num">' + (i.price ? fmt(i.price) : '—') + '</td><td class="num"><b>' + i.stock.toLocaleString('vi-VN') + '</b></td><td class="num">' + i.min.toLocaleString('vi-VN') + '</td>' +
+        '<tr><td><b>' + i.id + '</b> · ' + esc(i.name) + (isSpice(i) ? ' <span class="chip amber">Gia vị · theo kỳ</span>' : '') + '</td><td>' + i.unit + '</td><td class="num">' + (i.price ? fmt(i.price) : '—') + '</td><td class="num"><b>' + i.stock.toLocaleString('vi-VN') + '</b></td><td class="num">' + i.min.toLocaleString('vi-VN') + '</td>' +
         '<td>' + (i.stock <= i.min ? '<span class="chip red">Sắp hết</span>' : '<span class="chip green">Ổn</span>') + '</td>' +
         '<td class="num"><button class="btn btn-ghost btn-sm" data-nhap="' + i.id + '">Nhập kho</button> <button class="btn btn-ghost btn-sm" data-iedit="' + i.id + '">Sửa</button> <button class="btn btn-ghost btn-sm" style="color:var(--red)" data-idel="' + i.id + '">Xóa</button></td></tr>').join('');
       const bomRows = (HB.bom[bomDish] || []).map(([iid, q], ix) => {
         const ing = ingById(iid);
         return '<tr><td>' + iid + ' · ' + esc(ing ? ing.name : '(đã xóa)') + '</td><td class="num">' + q + ' ' + (ing ? ing.unit : '') + ' / phần</td><td class="num"><button class="btn btn-ghost btn-sm" style="color:var(--red)" data-bdel="' + ix + '">Xóa</button></td></tr>';
       }).join('');
+      const spiceIngs = HB.ings.filter(isSpice);
+      const spiceRows = spiceIngs.map(i => {
+        const last = HB.spiceLog.find(l => l.ingId === i.id);
+        return '<tr><td><b>' + i.id + '</b> · ' + esc(i.name) + '</td><td class="num"><b>' + i.stock.toLocaleString('vi-VN') + '</b> ' + i.unit + '</td><td class="num">' + (i.price ? fmt(i.price) : '—') + '</td>' +
+          '<td>' + (last ? 'Kỳ trước: dùng ' + last.used.toLocaleString('vi-VN') + ' ' + i.unit + ' · chi phí ' + fmt(last.cost) + ' (' + last.days + ' ngày, ' + new Date(last.at).toLocaleDateString('vi-VN') + ')' : '<span style="color:var(--muted)">Chưa kiểm kê kỳ nào</span>') + '</td>' +
+          '<td class="num"><button class="btn btn-ghost btn-sm" data-spice-in="' + i.id + '">Nhập kho</button> <button class="btn btn-brand btn-sm" data-spice-check="' + i.id + '">Kiểm kê cuối kỳ</button></td></tr>';
+      }).join('');
+      const spicePanel = '<div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Gia vị & đồ khô — quản lý theo kỳ</h2></div>' +
+        '<p style="padding:0 18px;color:var(--muted);font-size:13px;line-height:1.6">Mì chính, nước mắm, gia vị, dầu ăn… không đong đếm được theo từng món nên <b>không trừ kho theo định lượng</b>. Cách quản lý: nhập kho như thường, cuối kỳ (tuần/tháng) bấm <b>Kiểm kê</b> nhập tồn thực tế — app tự tính lượng đã dùng và chi phí gia vị của kỳ. Giá vốn món cộng khoản ước tính gia vị theo % giá bán ở ô dưới. Thêm nguyên liệu gia vị mới: nút <b>Thêm nguyên liệu</b> rồi chọn loại "Gia vị / đồ khô".</p>' +
+        (spiceRows ? '<div style="overflow-x:auto"><table class="bills"><tr><th>Nguyên liệu</th><th class="num">Tồn sổ sách</th><th class="num">Giá nhập / đv</th><th>Kiểm kê gần nhất</th><th></th></tr>' + spiceRows + '</table></div>' : '<p style="padding:0 18px 14px;color:var(--muted);font-size:13px">Chưa có nguyên liệu gia vị nào.</p>') +
+        '<div style="display:flex;gap:9px;flex-wrap:wrap;padding:12px 18px 16px;align-items:flex-end"><div class="field" style="width:230px"><label>Ước tính chi phí gia vị (% giá bán món)</label><input id="spicePct" type="number" step="0.5" min="0" max="30" value="' + SPICE_PCT + '"></div>' +
+        '<button class="btn btn-brand" id="spicePctSave">Lưu tỷ lệ</button><span style="font-size:12.5px;color:var(--muted)">Áp vào giá vốn hiển thị ở kho & thẻ món. Sau vài kỳ kiểm kê, lấy chi phí gia vị kỳ ÷ doanh thu kỳ để chỉnh % cho sát thực tế.</span></div></div>';
       $('#view-kho').innerHTML =
         '<div class="cards">' +
           '<div class="stat"><div class="lbl">' + IC.box + 'Nguyên liệu đang quản lý</div><div class="val">' + HB.ings.length + '</div><div class="delta">theo mã NL trong kho</div></div>' +
@@ -2298,9 +2321,9 @@
           '<div class="field" style="max-width:340px"><label>Chọn món</label><select id="bomSel">' + MENU.map(m => '<option value="' + m.id + '"' + (m.id === bomDish ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('') + '</select></div>' +
           '<div style="overflow-x:auto"><table class="bills"><tr><th>Nguyên liệu</th><th class="num">Định lượng</th><th></th></tr>' + (bomRows || '<tr><td colspan="3" style="color:var(--muted)">Món này chưa có định lượng — bán ra sẽ không trừ kho.</td></tr>') + '</table></div>' +
           '<div style="margin-top:10px;font-size:13.5px">' + (dishCostNote(bomDish) ? '<b style="color:var(--green)">' + dishCostNote(bomDish) + '</b> · Giá bán: ' + fmt(menuById(bomDish).price) : '<span style="color:var(--muted)">Món này chưa có định lượng nên chưa tính được giá vốn — thêm nguyên liệu bên dưới, giá vốn sẽ tự cập nhật vào kho & báo cáo.</span>') + '</div>' +
-          '<div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:12px"><div class="field" style="flex:1;min-width:180px"><label>Nguyên liệu</label><select id="bomIng">' + HB.ings.map(i => '<option value="' + i.id + '">' + i.id + ' · ' + esc(i.name) + ' (' + i.unit + ')</option>').join('') + '</select></div>' +
+          '<div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:12px"><div class="field" style="flex:1;min-width:180px"><label>Nguyên liệu</label><select id="bomIng">' + HB.ings.filter(i => !isSpice(i)).map(i => '<option value="' + i.id + '">' + i.id + ' · ' + esc(i.name) + ' (' + i.unit + ')</option>').join('') + '</select></div>' +
           '<div class="field" style="width:150px"><label>Số lượng / phần</label><input id="bomQty" type="number" step="0.01" min="0" placeholder="0.1"></div>' +
-          '<button class="btn btn-brand" id="bomAdd" style="align-self:flex-end">Thêm vào định lượng</button></div></div>';
+          '<button class="btn btn-brand" id="bomAdd" style="align-self:flex-end">Thêm vào định lượng</button></div></div>' + spicePanel;
       $('#ingAdd').addEventListener('click', () => ingForm(null));
       $$('#view-kho [data-iedit]').forEach(b => b.addEventListener('click', () => ingForm(ingById(b.dataset.iedit))));
       $$('#view-kho [data-idel]').forEach(b => b.addEventListener('click', () => { HB.ings = HB.ings.filter(i => i.id !== b.dataset.idel); hbSave(); renderAll(); toast('Đã xóa nguyên liệu ' + b.dataset.idel); }));
@@ -2310,6 +2333,36 @@
         const n = parseFloat(v); if(!n || n <= 0) return;
         ing.stock = Math.round((ing.stock + n) * 100) / 100; hbSave(); renderAll(); toast('Đã nhập +' + n + ' ' + ing.unit + ' · ' + ing.name);
       }));
+      $$('#view-kho [data-spice-in]').forEach(b => b.addEventListener('click', () => {
+        const ing = ingById(b.dataset.spiceIn); if(!ing) return;
+        const v = prompt('Nhập thêm bao nhiêu ' + ing.unit + ' cho ' + ing.name + '?', '1');
+        const n = parseFloat(v); if(!n || n <= 0) return;
+        ing.stock = Math.round((ing.stock + n) * 100) / 100; hbSave(); renderAll();
+        toast('Đã nhập +' + n + ' ' + ing.unit + ' · ' + ing.name + (ing.price ? ' · giá trị ' + fmt(n * ing.price) : ''));
+      }));
+      $$('#view-kho [data-spice-check]').forEach(b => b.addEventListener('click', () => {
+        const ing = ingById(b.dataset.spiceCheck); if(!ing) return;
+        const v = prompt('Kiểm kê ' + ing.name + ': tồn THỰC TẾ hiện còn bao nhiêu ' + ing.unit + '? (sổ sách đang ghi ' + ing.stock + ' ' + ing.unit + ')', ing.stock);
+        if(v === null) return;
+        const real = parseFloat(v); if(isNaN(real) || real < 0){ toast('Nhập tồn thực tế hợp lệ', true); return; }
+        const prev = HB.spiceLog.find(l => l.ingId === ing.id);
+        const days = prev ? Math.max(1, Math.round((Date.now() - prev.at) / 86400000)) : 30;
+        const used = Math.round((ing.stock - real) * 100) / 100;
+        const cost = Math.round(used * (ing.price || 0));
+        HB.spiceLog.unshift({at: Date.now(), ingId: ing.id, name: ing.name, book: ing.stock, real, used, cost, days});
+        HB.spiceLog = HB.spiceLog.slice(0, 60);
+        ing.stock = real; hbSave(); renderAll();
+        toast('Kiểm kê ' + ing.name + ': kỳ này dùng ' + used.toLocaleString('vi-VN') + ' ' + ing.unit + ' · chi phí ' + fmt(cost) + ' (' + days + ' ngày)');
+      }));
+      const spSave = $('#spicePctSave');
+      if(spSave) spSave.addEventListener('click', () => {
+        const v = parseFloat($('#spicePct').value);
+        if(isNaN(v) || v < 0 || v > 30){ toast('Tỷ lệ từ 0 đến 30%', true); return; }
+        SPICE_PCT = v;
+        try { localStorage.setItem('haibeo_spice_pct', String(v)); } catch(e){}
+        if(typeof hbSaveMenuConfig === 'function') hbSaveMenuConfig();
+        renderAll(); toast('Đã lưu ước tính gia vị ' + v + '% giá bán');
+      });
       $('#bomSel').addEventListener('change', e => { bomDish = e.target.value; rKho(); });
       $$('#view-kho [data-bdel]').forEach(b => b.addEventListener('click', () => { HB.bom[bomDish].splice(+b.dataset.bdel, 1); hbSave(); rKho(); }));
       $('#bomAdd').addEventListener('click', () => {
@@ -2325,13 +2378,14 @@
       openSheet('<div style="display:flex;align-items:center;gap:10px"><h3>' + (ing ? 'Sửa nguyên liệu' : 'Thêm nguyên liệu') + '</h3><button class="btn btn-ghost btn-sm" style="margin-left:auto" data-close="1">Đóng</button></div><div style="height:10px"></div>' +
         '<div class="field"><label>Tên nguyên liệu</label><input id="ifName" value="' + esc(ing ? ing.name : '') + '" placeholder="Ví dụ: Thịt bò"></div>' +
         '<div class="field"><label>Đơn vị tính</label><input id="ifUnit" value="' + esc(ing ? ing.unit : 'kg') + '" placeholder="kg / lít / quả / bộ"></div>' +
+        '<div class="field"><label>Loại quản lý</label><select id="ifKind"><option value=""' + (ing && isSpice(ing) ? '' : ' selected') + '>Định lượng theo món — trừ kho khi bán</option><option value="giavi"' + (ing && isSpice(ing) ? ' selected' : '') + '>Gia vị / đồ khô — quản lý theo kỳ, không trừ theo món</option></select></div>' +
         '<div class="field"><label>Giá nhập (đ / đơn vị) — dùng tính giá vốn món</label><input id="ifPrice" type="number" step="1000" min="0" value="' + (ing ? (ing.price || 0) : 0) + '"></div>' +
         '<div class="field"><label>Tồn kho hiện tại</label><input id="ifStock" type="number" step="0.01" min="0" value="' + (ing ? ing.stock : 0) + '"></div>' +
         '<div class="field"><label>Định mức tối thiểu (cảnh báo khi tồn ≤ mức này)</label><input id="ifMin" type="number" step="0.01" min="0" value="' + (ing ? ing.min : 1) + '"></div>' +
         '<div class="sheet-actions"><button class="btn btn-brand" style="width:100%" id="ifSave">Lưu nguyên liệu</button></div>');
       $('#ifSave').addEventListener('click', () => {
         const name = $('#ifName').value.trim(); if(!name){ toast('Nhập tên nguyên liệu', true); return; }
-        const data = {name, unit: $('#ifUnit').value.trim() || 'kg', price: parseFloat($('#ifPrice').value) || 0, stock: parseFloat($('#ifStock').value) || 0, min: parseFloat($('#ifMin').value) || 0};
+        const data = {name, unit: $('#ifUnit').value.trim() || 'kg', price: parseFloat($('#ifPrice').value) || 0, stock: parseFloat($('#ifStock').value) || 0, min: parseFloat($('#ifMin').value) || 0, kind: $('#ifKind').value || undefined};
         if(ing) Object.assign(ing, data); else HB.ings.push(Object.assign({id: 'NL' + String(HB.seq.ing++).padStart(2, '0')}, data));
         hbSave(); closeModal(); renderAll(); toast('Đã lưu nguyên liệu ' + name);
       });
@@ -2434,7 +2488,7 @@
           '<div class="stat"><div class="lbl">' + IC.wallet + 'Quỹ lương tháng này (tạm tính)</div><div class="val">' + fmt(totSal) + '</div><div class="delta">ngày công × lương ngày + phụ cấp</div></div>' +
         '</div>' +
         '<div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Phân quyền theo vai trò</h2></div>' +
-        '<p style="margin:0;font-size:13.5px;line-height:1.65;color:var(--ink)">Mỗi nhân viên đăng nhập bằng <b>SĐT + PIN</b> của mình ở cổng đăng nhập. Vai trò quyết định người đó được thấy gì: <b>Quản lý</b> thấy tất cả · <b>Thu ngân</b> dùng các mục vận hành + khách hàng · <b>Order</b> chỉ thấy Bàn + Đơn hàng · <b>Bếp</b> chỉ thấy màn hình Bếp. Muốn đổi vai, SĐT hoặc PIN cho ai: bấm <b>Sửa</b> ở dòng của người đó trong bảng dưới. Thêm người mới: nút <b>Thêm nhân viên</b>. Tài khoản tạo/sửa ở đây <b>tự đồng bộ lên Google Sheet</b> — nhân viên chỉ cần mở app trên máy của mình và tải lại trang là đăng nhập được bằng SĐT + PIN vừa tạo.</p></div>' +
+        '<p style="margin:0;font-size:13.5px;line-height:1.65;color:var(--ink)">Mỗi nhân viên đăng nhập bằng <b>SĐT + PIN</b> của mình ở cổng đăng nhập. Vai trò quyết định người đó được thấy gì: <b>Quản lý</b> thấy tất cả · <b>Thu ngân</b> dùng các mục vận hành + khách hàng · <b>Order</b> thấy Bàn + Bếp (chỉ xem tiến độ ra món) + Đơn hàng · <b>Bếp</b> chỉ thấy màn hình Bếp. Muốn đổi vai, SĐT hoặc PIN cho ai: bấm <b>Sửa</b> ở dòng của người đó trong bảng dưới. Thêm người mới: nút <b>Thêm nhân viên</b>. Tài khoản tạo/sửa ở đây <b>tự đồng bộ lên Google Sheet</b> — nhân viên chỉ cần mở app trên máy của mình và tải lại trang là đăng nhập được bằng SĐT + PIN vừa tạo.</p></div>' +
         '<div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Danh sách nhân viên — tài khoản, phân quyền & lương tháng ' + ym.slice(5) + '/' + ym.slice(0, 4) + '</h2><button class="btn btn-brand btn-sm" id="staffAdd" style="margin-left:auto">' + IC.plus + ' Thêm nhân viên</button></div>' +
         '<div style="overflow-x:auto"><table class="bills"><tr><th>Nhân viên</th><th>Vai trò</th><th>Tài khoản đăng nhập</th><th class="num">Lương / ngày</th><th class="num">Phụ cấp / tháng</th><th class="num">Ngày công</th><th class="num">Lương tháng</th><th></th></tr>' + rows + '</table></div></div>' +
         '<div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Chấm công</h2></div>' +
@@ -2523,6 +2577,10 @@
         let changed = false;
         const cfg = {dayFrom: normHM(kv.MenuNgayTu) || MENU_CFG.dayFrom, nightFrom: normHM(kv.MenuDemTu) || MENU_CFG.nightFrom, nightTo: normHM(kv.MenuDemDen) || MENU_CFG.nightTo};
         if(JSON.stringify(cfg) !== JSON.stringify(MENU_CFG)){ MENU_CFG = cfg; changed = true; }
+        if(kv.TyLeGiaVi != null && kv.TyLeGiaVi !== ''){
+          const sp = parseFloat(kv.TyLeGiaVi);
+          if(!isNaN(sp) && sp >= 0 && sp <= 30 && sp !== SPICE_PCT){ SPICE_PCT = sp; changed = true; try { localStorage.setItem('haibeo_spice_pct', String(sp)); } catch(e){} }
+        }
         if(kv.GiaMenuDem){
           try { const ovr = JSON.parse(kv.GiaMenuDem) || {}; if(JSON.stringify(ovr) !== JSON.stringify(NIGHT_PRICE_OVR)){ NIGHT_PRICE_OVR = ovr; changed = true; } } catch(e){}
         }
@@ -2541,7 +2599,8 @@
         {Khoa:'MenuNgayTu', GiaTri:"'" + MENU_CFG.dayFrom},
         {Khoa:'MenuDemTu', GiaTri:"'" + MENU_CFG.nightFrom},
         {Khoa:'MenuDemDen', GiaTri:"'" + MENU_CFG.nightTo},
-        {Khoa:'GiaMenuDem', GiaTri:JSON.stringify(NIGHT_PRICE_OVR)}
+        {Khoa:'GiaMenuDem', GiaTri:JSON.stringify(NIGHT_PRICE_OVR)},
+        {Khoa:'TyLeGiaVi', GiaTri:String(SPICE_PCT)}
       ]});
     }
     function hbPullStaff(){
@@ -2671,7 +2730,7 @@
     const ADMIN_VIEWS = ['baocao', 'thietlap', 'quan', 'soquy'];
     /* Phân quyền theo vai (khách chốt 09/12): Order chỉ vào Bàn + Đơn hàng (gọi món, báo bếp, báo thanh toán);
        Bếp chỉ vào màn hình Bếp; Thu ngân dùng các mục vận hành + khách hàng; Quản lý xem tất cả. */
-    const ROLE_VIEWS = { 'Thu ngân': ['tongquan', 'ban', 'bep', 'don', 'thucdon', 'qr', 'khach'], 'Order': ['ban', 'don'], 'Bếp': ['bep'] };
+    const ROLE_VIEWS = { 'Thu ngân': ['tongquan', 'ban', 'bep', 'don', 'thucdon', 'qr', 'khach'], 'Order': ['ban', 'bep', 'don'], 'Bếp': ['bep'] };
     function canView(k){ if(!CUR_USER || CUR_USER.role === 'Quản lý') return true; const allow = ROLE_VIEWS[CUR_USER.role]; return !allow || allow.indexOf(k) >= 0; }
     function firstView(){ const allow = (CUR_USER && ROLE_VIEWS[CUR_USER.role]) || []; return allow[0] || 'tongquan'; }
     function isAdmin(){ return !CUR_USER || CUR_USER.role === 'Quản lý'; }
@@ -2737,8 +2796,8 @@
     function printKitchen(oid){
       const o = ORDERS.find(x => x.id === oid); if(!o) return;
       const rows = o.items.map(it => '<div class="pr"><span>' + it.qty + ' x ' + esc(menuById(it.mid).name) + '</span></div>' + (it.note ? '<div class="pn">(' + esc(it.note) + ')</div>' : '')).join('');
-      $('#posArea').innerHTML = '<div class="pos" style="width:72mm"><div class="pc ttl">PHIẾU BẾP</div><div class="pr"><span>' + banLabel(o.table) + '</span><span>' + o.id + '</span></div><div class="pr"><span>' + timeStr(o.at) + ' · ' + new Date(o.at).toLocaleDateString('vi-VN') + '</span><span>' + chanOf(o) + '</span></div><div class="phr"></div>' + rows + (o.note ? '<div class="phr"></div><div class="pn">Ghi chú cả đơn: ' + esc(o.note) + '</div>' : '') + '<div class="phr"></div><div class="pc">' + esc(SHOP.name) + '</div></div>';
-      $('#pageRule').textContent = '@media print{@page{size:80mm auto;margin:0}}';
+      $('#posArea').innerHTML = '<div class="pos' + (posPaper === 58 ? ' w58' : '') + '" style="width:' + (posPaper === 58 ? '48mm' : '72mm') + '"><div class="pc ttl">PHIẾU BẾP</div><div class="pr"><span>' + banLabel(o.table) + '</span><span>' + o.id + '</span></div><div class="pr"><span>' + timeStr(o.at) + ' · ' + new Date(o.at).toLocaleDateString('vi-VN') + '</span><span>' + chanOf(o) + '</span></div><div class="phr"></div>' + rows + (o.note ? '<div class="phr"></div><div class="pn">Ghi chú cả đơn: ' + esc(o.note) + '</div>' : '') + '<div class="phr"></div><div class="pc">' + esc(SHOP.name) + '</div></div>';
+      $('#pageRule').textContent = '@media print{@page{size:' + posPaper + 'mm auto;margin:0}}';
       window.print();
     }
     /* ---- Lọc báo cáo theo bàn / nhân viên / món + xuất CSV ---- */
@@ -2751,7 +2810,7 @@
     }
     function exportOrdersCSV(){
       const rows = [['MaDon', 'Ban', 'Kenh', 'NhanVien', 'GioVao', 'TongTien', 'CacMon']];
-      repPaidOrders().forEach(o => rows.push([o.id, o.table, chanOf(o), o.by || '', timeStr(o.at), withVATRate(orderTotal(o), o.vatRate || 8), o.items.map(i => menuById(i.mid).name + ' x' + i.qty).join('; ')]));
+      repPaidOrders().forEach(o => rows.push([o.id, o.table, chanOf(o), o.by || '', timeStr(o.at), withVATRate(orderTotal(o), o.vatRate != null ? o.vatRate : 8), o.items.map(i => menuById(i.mid).name + ' x' + i.qty).join('; ')]));
       const csv = '\ufeff' + rows.map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\n');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8'}));
@@ -2778,7 +2837,7 @@
       const rev = todayRevenue();
       const chi = HB.cash.filter(e => e.type === 'chi' && e.date === todayStr()).reduce((s, e) => s + e.amt, 0);
       let cogs = 0, revKnown = 0;
-      ORDERS.filter(o => o.paid).forEach(o => { revKnown += withVATRate(orderTotal(o), o.vatRate || 8); o.items.forEach(it => { const c = dishCost(it.mid); const mm = menuById(it.mid); cogs += (c > 0 ? c : (mm ? mm.price * 0.35 : 0)) * it.qty; }); });
+      ORDERS.filter(o => o.paid).forEach(o => { revKnown += withVATRate(orderTotal(o), o.vatRate != null ? o.vatRate : 8); o.items.forEach(it => { const c = dishCost(it.mid); const mm = menuById(it.mid); cogs += (c > 0 ? c : (mm ? mm.price * 0.35 : 0)) * it.qty; }); });
       cogs = Math.round(cogs + Math.max(0, rev - revKnown) * 0.35);
       return {rev, chi, cogs, profit: rev - cogs - chi};
     }
