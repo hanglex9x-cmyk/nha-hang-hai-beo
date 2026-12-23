@@ -536,7 +536,7 @@
     const IMGS = ['goi-cuon.jpg','banh-xeo.jpg','bun-cha.jpg','pho.jpg','com-tam.jpg','com-ga.jpg','bo-luc-lac.jpg','ca-kho.jpg','canh-chua.jpg','mi-y.jpg','ga-nuong.jpg','lau-thai.jpg','tra-dao.jpg','che-ba-mau.jpg'];
     let menuSeq = 143;
     const MENU = [
-      {id:'M01', name:'Ngô chiên', price:50000, cat:'Khai vị', img:'', desc:'', time:10, sold:11, out:false, best:false},
+      {id:'M01', name:'Ngô chiên', price:50000, cat:'Khai vị', img:'', desc:'', time:10, sold:0, out:false, best:false},
       {id:'M02', name:'Khoai lang chiên', price:50000, cat:'Khai vị', img:'', desc:'', time:10, sold:0, out:false, best:false},
       {id:'M03', name:'Khoai tây lắc phô mai', price:55000, cat:'Khai vị', img:'', desc:'', time:10, sold:0, out:false, best:false},
       {id:'M04', name:'Mướp đắng ruốc / xào trứng', price:70000, cat:'Khai vị', img:'', desc:'', time:10, sold:0, out:false, best:false},
@@ -556,7 +556,7 @@
       {id:'M18', name:'Nộm hoa chuối tai heo', price:80000, cat:'Nộm', img:'', desc:'', time:10, sold:0, out:false, best:false},
       {id:'M19', name:'Nộm sứa', price:80000, cat:'Nộm', img:'', desc:'', time:10, sold:0, out:false, best:false},
       {id:'M20', name:'Nộm chân gà', price:90000, cat:'Nộm', img:'', desc:'', time:10, sold:0, out:false, best:false},
-      {id:'M21', name:'Gỏi bò cà pháo', price:120000, cat:'Nộm', img:'', desc:'', time:10, sold:5, out:false, best:false},
+      {id:'M21', name:'Gỏi bò cà pháo', price:120000, cat:'Nộm', img:'', desc:'', time:10, sold:0, out:false, best:false},
       {id:'M22', name:'Lạc luộc', price:20000, cat:'Đồ khô', img:'', desc:'', time:5, sold:0, out:false, best:false},
       {id:'M23', name:'Lạc rang', price:20000, cat:'Đồ khô', img:'', desc:'', time:5, sold:0, out:false, best:false},
       {id:'M24', name:'Bánh đa', price:20000, cat:'Đồ khô', img:'', desc:'', time:5, sold:0, out:false, best:false},
@@ -565,11 +565,11 @@
       {id:'M27', name:'Nem tươi', price:70000, cat:'Đồ khô', img:'', desc:'', time:5, sold:0, out:false, best:false},
       {id:'M28', name:'Đậu lướt', price:40000, cat:'Đậu', img:'', desc:'', time:10, sold:0, out:false, best:false},
       {id:'M29', name:'Đậu rán giòn', price:40000, cat:'Đậu', img:'', desc:'', time:10, sold:0, out:false, best:false},
-      {id:'M30', name:'Đậu tẩm hành', price:45000, cat:'Đậu', img:'', desc:'', time:10, sold:9, out:false, best:false},
+      {id:'M30', name:'Đậu tẩm hành', price:45000, cat:'Đậu', img:'', desc:'', time:10, sold:0, out:false, best:false},
       {id:'M31', name:'Đậu sốt cà chua', price:65000, cat:'Đậu', img:'', desc:'', time:10, sold:0, out:false, best:false},
       {id:'M32', name:'Đậu sốt thịt / tóp mỡ', price:85000, cat:'Đậu', img:'', desc:'', time:10, sold:0, out:false, best:false},
       {id:'M33', name:'Đậu sốt Tứ Xuyên', price:85000, cat:'Đậu', img:'', desc:'', time:10, sold:0, out:false, best:false},
-      {id:'M34', name:'Ếch xào măng cay', price:150000, cat:'Ếch', img:'', desc:'', time:15, sold:12, out:false, best:true},
+      {id:'M34', name:'Ếch xào măng cay', price:150000, cat:'Ếch', img:'', desc:'', time:15, sold:0, out:false, best:true},
       {id:'M35', name:'Ếch xào măng trúc', price:150000, cat:'Ếch', img:'', desc:'', time:15, sold:0, out:false, best:false},
       {id:'M36', name:'Ếch xào lá lốt', price:150000, cat:'Ếch', img:'', desc:'', time:15, sold:0, out:false, best:false},
       {id:'M37', name:'Ếch xào chua ngọt', price:150000, cat:'Ếch', img:'', desc:'', time:15, sold:0, out:false, best:false},
@@ -580,24 +580,24 @@
       {id:'M42', name:'Tù và xào mướp', price:125000, cat:'Ếch', img:'', desc:'', time:15, sold:0, out:false, best:false},
       {id:'M43', name:'Tù và xào sả ớt', price:125000, cat:'Ếch', img:'', desc:'', time:15, sold:0, out:false, best:false},
       {id:'M44', name:'Vịt xóc giềng', price:170000, cat:'Vịt', img:'', desc:'Giá 170,000–330,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:20, sold:0, out:false, best:false},
-      {id:'M45', name:'Vịt rang muối', price:170000, cat:'Vịt', img:'', desc:'Giá 170,000–330,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:20, sold:18, out:false, best:true},
+      {id:'M45', name:'Vịt rang muối', price:170000, cat:'Vịt', img:'', desc:'Giá 170,000–330,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:20, sold:0, out:false, best:true},
       {id:'M46', name:'Vịt luộc', price:170000, cat:'Vịt', img:'', desc:'Giá 170,000–330,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:20, sold:0, out:false, best:false},
       {id:'M47', name:'Vịt xào sả ớt', price:170000, cat:'Vịt', img:'', desc:'', time:20, sold:0, out:false, best:false},
       {id:'M48', name:'Vịt cháy tỏi', price:170000, cat:'Vịt', img:'', desc:'', time:20, sold:0, out:false, best:false},
       {id:'M49', name:'Chim câu xúc bánh đa', price:120000, cat:'Chim câu', img:'', desc:'', time:20, sold:0, out:false, best:false},
       {id:'M50', name:'Chim câu xúc phồng tôm', price:120000, cat:'Chim câu', img:'', desc:'', time:20, sold:0, out:false, best:false},
-      {id:'M51', name:'Chim câu quay', price:170000, cat:'Chim câu', img:'', desc:'', time:20, sold:7, out:false, best:false},
+      {id:'M51', name:'Chim câu quay', price:170000, cat:'Chim câu', img:'', desc:'', time:20, sold:0, out:false, best:false},
       {id:'M52', name:'Chim câu xào hành răm', price:170000, cat:'Chim câu', img:'', desc:'', time:20, sold:0, out:false, best:false},
       {id:'M53', name:'Chim câu xào cà pháo', price:170000, cat:'Chim câu', img:'', desc:'', time:20, sold:0, out:false, best:false},
-      {id:'M54', name:'Gà rang muối', price:170000, cat:'Gà', img:'', desc:'Giá 170,000–330,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:20, sold:16, out:false, best:true},
+      {id:'M54', name:'Gà rang muối', price:170000, cat:'Gà', img:'', desc:'Giá 170,000–330,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:20, sold:0, out:false, best:true},
       {id:'M55', name:'Gà chiên mắm', price:170000, cat:'Gà', img:'', desc:'Giá 170,000–330,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:20, sold:0, out:false, best:false},
       {id:'M56', name:'Gà rang gừng', price:170000, cat:'Gà', img:'', desc:'Giá 170,000–330,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:20, sold:0, out:false, best:false},
       {id:'M57', name:'Gà hấp lá chanh', price:170000, cat:'Gà', img:'', desc:'Giá 170,000–330,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:20, sold:0, out:false, best:false},
       {id:'M58', name:'Cánh gà rang muối', price:125000, cat:'Gà', img:'', desc:'', time:20, sold:0, out:false, best:false},
       {id:'M59', name:'Cánh gà chiên mắm', price:125000, cat:'Gà', img:'', desc:'', time:20, sold:0, out:false, best:false},
-      {id:'M60', name:'Chân gà rang muối', price:115000, cat:'Gà', img:'', desc:'', time:20, sold:12, out:false, best:false},
+      {id:'M60', name:'Chân gà rang muối', price:115000, cat:'Gà', img:'', desc:'', time:20, sold:0, out:false, best:false},
       {id:'M61', name:'Chân gà chiên mắm', price:115000, cat:'Gà', img:'', desc:'', time:20, sold:0, out:false, best:false},
-      {id:'M62', name:'Lòng xào dưa', price:115000, cat:'Lợn', img:'', desc:'', time:15, sold:14, out:false, best:true},
+      {id:'M62', name:'Lòng xào dưa', price:115000, cat:'Lợn', img:'', desc:'', time:15, sold:0, out:false, best:true},
       {id:'M63', name:'Lòng xào hành răm', price:115000, cat:'Lợn', img:'', desc:'', time:15, sold:0, out:false, best:false},
       {id:'M64', name:'Lòng trần hành giá', price:115000, cat:'Lợn', img:'', desc:'', time:15, sold:0, out:false, best:false},
       {id:'M65', name:'Tóp mỡ xào dưa chua', price:130000, cat:'Lợn', img:'', desc:'', time:15, sold:0, out:false, best:false},
@@ -612,8 +612,8 @@
       {id:'M74', name:'Má đào cháy tỏi bản gang', price:165000, cat:'Lợn', img:'', desc:'', time:15, sold:0, out:false, best:false},
       {id:'M75', name:'Dải cháy tỏi bản gang', price:165000, cat:'Lợn', img:'', desc:'', time:15, sold:0, out:false, best:false},
       {id:'M76', name:'Nầm cháy tỏi bản gang', price:165000, cat:'Lợn', img:'', desc:'', time:15, sold:0, out:false, best:false},
-      {id:'M77', name:'Lẩu ếch măng cay', price:280000, cat:'Lẩu', img:'', desc:'Giá 280,000–430,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:25, sold:8, out:false, best:false},
-      {id:'M78', name:'Lẩu Thái Tomyum', price:280000, cat:'Lẩu', img:'', desc:'Giá 280,000–430,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:25, sold:9, out:false, best:true},
+      {id:'M77', name:'Lẩu ếch măng cay', price:280000, cat:'Lẩu', img:'', desc:'Giá 280,000–430,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:25, sold:0, out:false, best:false},
+      {id:'M78', name:'Lẩu Thái Tomyum', price:280000, cat:'Lẩu', img:'', desc:'Giá 280,000–430,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:25, sold:0, out:false, best:true},
       {id:'M79', name:'Lẩu riêu cua bắp bò', price:280000, cat:'Lẩu', img:'', desc:'Giá 280,000–430,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:25, sold:0, out:false, best:false},
       {id:'M80', name:'Lẩu gà chua cay / thuốc bắc', price:270000, cat:'Lẩu', img:'', desc:'Giá 270,000–420,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:25, sold:0, out:false, best:false},
       {id:'M81', name:'Lẩu gà hấp mướp', price:270000, cat:'Lẩu', img:'', desc:'Giá 270,000–420,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:25, sold:0, out:false, best:false},
@@ -647,17 +647,17 @@
       {id:'M109', name:'Bò xào cần tỏi', price:150000, cat:'Bò', img:'', desc:'', time:15, sold:0, out:false, best:false},
       {id:'M110', name:'Bò cuốn cải', price:150000, cat:'Bò', img:'', desc:'', time:15, sold:0, out:false, best:false},
       {id:'M111', name:'Bắp bò xào mẻ', price:150000, cat:'Bò', img:'', desc:'', time:15, sold:0, out:false, best:false},
-      {id:'M112', name:'Bò lúc lắc bản gang', price:165000, cat:'Bò', img:'', desc:'', time:15, sold:6, out:false, best:false},
+      {id:'M112', name:'Bò lúc lắc bản gang', price:165000, cat:'Bò', img:'', desc:'', time:15, sold:0, out:false, best:false},
       {id:'M113', name:'Trâu xào lá lốt', price:150000, cat:'Trâu', img:'', desc:'', time:15, sold:0, out:false, best:false},
       {id:'M114', name:'Trâu xào măng trúc', price:150000, cat:'Trâu', img:'', desc:'', time:15, sold:0, out:false, best:false},
       {id:'M115', name:'Trâu xào rau muống', price:150000, cat:'Trâu', img:'', desc:'', time:15, sold:0, out:false, best:false},
       {id:'M116', name:'Trâu xào cần tỏi', price:150000, cat:'Trâu', img:'', desc:'', time:15, sold:0, out:false, best:false},
       {id:'M117', name:'Trâu quấy tiêu bản gang', price:165000, cat:'Trâu', img:'', desc:'', time:15, sold:0, out:false, best:false},
       {id:'M118', name:'Tôm hấp bia', price:160000, cat:'Tôm', img:'', desc:'', time:15, sold:0, out:false, best:false},
-      {id:'M119', name:'Tôm rang muối', price:160000, cat:'Tôm', img:'', desc:'', time:15, sold:8, out:false, best:false},
+      {id:'M119', name:'Tôm rang muối', price:160000, cat:'Tôm', img:'', desc:'', time:15, sold:0, out:false, best:false},
       {id:'M120', name:'Gỏi tôm (đặt trước)', price:0, cat:'Tôm', img:'', desc:'Giá theo kg — nhân viên báo giá khi khách gọi món.', time:15, sold:0, out:false, best:false},
       {id:'M121', name:'Mực ống hấp bia', price:155000, cat:'Mực', img:'', desc:'', time:15, sold:0, out:false, best:false},
-      {id:'M122', name:'Mực ống chiên bơ tỏi', price:155000, cat:'Mực', img:'', desc:'', time:15, sold:10, out:false, best:false},
+      {id:'M122', name:'Mực ống chiên bơ tỏi', price:155000, cat:'Mực', img:'', desc:'', time:15, sold:0, out:false, best:false},
       {id:'M123', name:'Mực ống xào cần tỏi', price:155000, cat:'Mực', img:'', desc:'', time:15, sold:0, out:false, best:false},
       {id:'M124', name:'Mực trứng hấp bia', price:155000, cat:'Mực', img:'', desc:'', time:15, sold:0, out:false, best:false},
       {id:'M125', name:'Mực trứng chiên lá lốt', price:155000, cat:'Mực', img:'', desc:'', time:15, sold:0, out:false, best:false},
@@ -668,7 +668,7 @@
       {id:'M130', name:'Cơm rang thập cẩm', price:70000, cat:'Cơm – Mỳ', img:'', desc:'Giá 70,000–100,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:12, sold:0, out:false, best:false},
       {id:'M131', name:'Cơm rang hải sản', price:70000, cat:'Cơm – Mỳ', img:'', desc:'Giá 70,000–100,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:12, sold:0, out:false, best:false},
       {id:'M132', name:'Cơm rang dưa bò', price:70000, cat:'Cơm – Mỳ', img:'', desc:'Giá 70,000–100,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:12, sold:0, out:false, best:false},
-      {id:'M133', name:'Cơm rang Hải Béo', price:70000, cat:'Cơm – Mỳ', img:'', desc:'Giá 70,000–100,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:12, sold:13, out:false, best:false},
+      {id:'M133', name:'Cơm rang Hải Béo', price:70000, cat:'Cơm – Mỳ', img:'', desc:'Giá 70,000–100,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:12, sold:0, out:false, best:false},
       {id:'M134', name:'Mỳ xào bò', price:70000, cat:'Cơm – Mỳ', img:'', desc:'Giá 70,000–100,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:12, sold:0, out:false, best:false},
       {id:'M135', name:'Mỳ xào hải sản', price:70000, cat:'Cơm – Mỳ', img:'', desc:'Giá 70,000–100,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:12, sold:0, out:false, best:false},
       {id:'M136', name:'Mỳ xào trứng', price:70000, cat:'Cơm – Mỳ', img:'', desc:'Giá 70,000–100,000đ tùy suất (nhỏ/lớn) — đang tính theo suất nhỏ.', time:12, sold:0, out:false, best:false},
@@ -1003,7 +1003,7 @@
       ).join('');
       const top = [...MENU].sort((a,b) => b.sold - a.sold).slice(0,4);
       const topHtml = top.map(m =>
-        '<div class="topdish"><img src="' + dishImgSrc(m) + '" alt="' + esc(m.name) + '"><div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px">' + esc(m.name) + '</b><span class="chip brand">' + m.sold + ' phần</span></div><div class="bar"><i style="width:' + Math.round(m.sold/top[0].sold*100) + '%"></i></div></div></div>'
+        '<div class="topdish"><img src="' + dishImgSrc(m) + '" alt="' + esc(m.name) + '"><div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px">' + esc(m.name) + '</b><span class="chip brand">' + m.sold + ' phần</span></div><div class="bar"><i style="width:' + Math.round(m.sold/Math.max(1, top[0].sold)*100) + '%"></i></div></div></div>'
       ).join('');
       const hr = new Date().getHours();
       const shift = hr < 10 ? 'Ca sáng' : hr < 14 ? 'Ca trưa' : hr < 17 ? 'Ca chiều' : 'Ca tối';
@@ -1013,7 +1013,7 @@
           '<p>' + busy + '/' + TABLES.length + ' bàn đang có khách · ' + kitchenCount() + ' món đang chờ bếp' + (ORDERS.length ? ' · Đơn mới nhất cách đây ' + ago(ORDERS[ORDERS.length-1].at) : ' · Chưa có đơn nào') + '.</p>' +
         '</div></div>' +
         '<div class="cards">' +
-          '<div class="stat"><div class="lbl">' + IC.money + 'Doanh thu hôm nay</div><div class="val">' + fmtK(rev) + '</div><div class="delta up">▲ 12,4% so với hôm qua</div></div>' +
+          '<div class="stat"><div class="lbl">' + IC.money + 'Doanh thu hôm nay</div><div class="val">' + fmtK(rev) + '</div><div class="delta">Tính từ hóa đơn thật trong ngày</div></div>' +
           '<div class="stat"><div class="lbl">' + IC.receipt + 'Đơn đang phục vụ</div><div class="val">' + activeOrders().length + ' đơn</div><div class="delta">từ ' + busy + ' bàn</div></div>' +
           '<div class="stat"><div class="lbl">' + IC.chef + 'Món chờ bếp</div><div class="val">' + kitchenCount() + ' món</div><div class="delta ' + (kitchenCount() > 8 ? 'down' : 'up') + '">' + (kitchenCount() > 8 ? 'Bếp đang tải cao' : 'Bếp xử lý ổn định') + '</div></div>' +
           '<div class="stat"><div class="lbl">' + IC.users + 'Bàn đang có khách</div><div class="val">' + busy + '/' + TABLES.length + '</div><div class="delta">' + TABLES.filter(t => !ordersOfTable(t.id).length).length + ' bàn trống sẵn sàng đón khách</div></div>' +
@@ -1836,7 +1836,7 @@
       const billsTotal = BILLS.reduce((s,b) => s + b.total, 0);
       const rev = todayRevenue();
       const nBills = 36 + (BILLS.length - 8);
-      const maxH = Math.max(...HOUR_REV.map(h => h[1]));
+      const maxH = Math.max(1, ...HOUR_REV.map(h => h[1]));
       const W = 640, H = 190, bw = W / HOUR_REV.length;
       const bars = HOUR_REV.map((h, i) => {
         const bh = Math.round(h[1] / maxH * 130);
@@ -1851,7 +1851,7 @@
         periodSeg() +
         aiInsightsHTML() +
         '<div class="cards">' +
-          '<div class="stat"><div class="lbl">' + IC.money + 'Doanh thu hôm nay</div><div class="val">' + fmt(rev) + '</div><div class="delta up">▲ 12,4% so với hôm qua</div></div>' +
+          '<div class="stat"><div class="lbl">' + IC.money + 'Doanh thu hôm nay</div><div class="val">' + fmt(rev) + '</div><div class="delta">Tính từ hóa đơn thật trong ngày</div></div>' +
           '<div class="stat"><div class="lbl">' + IC.receipt + 'Hóa đơn đã thu</div><div class="val">' + nBills + '</div><div class="delta">gồm cả đơn tại quầy và QR</div></div>' +
           '<div class="stat"><div class="lbl">' + IC.chart + 'Trung bình / hóa đơn</div><div class="val">' + fmt(Math.round(rev / nBills)) + '</div><div class="delta up">▲ 5,1% so với tuần trước</div></div>' +
           '<div class="stat"><div class="lbl">' + IC.fire + 'Phần ăn đã bán</div><div class="val">' + MENU.reduce((s,m) => s + m.sold, 0) + '</div><div class="delta">trên ' + MENU.length + ' món trong thực đơn</div></div>' +
@@ -1881,11 +1881,11 @@
     }
 
     /* ---------- Doanh thu theo tháng / năm (dữ liệu mẫu, cộng dồn hóa đơn vừa thu) ---------- */
-    const MONTH_FULL_M = [198.5,176.2,214.8,228.4,241.9,219.6,233.2,247.5,238.7,261.3,252.8,274.6]; // triệu đồng / tháng trọn
-    const MONTH_BILLS_FULL = [1024,918,1108,1189,1247,1135,1206,1281,1230,1348,1296,1412];
-    const DAILY_M = [8.4,9.7,7.2,6.9,8.1,9.4,11.2,8.6,7.5,8.9,10.6,7.8,6.7,8.3,9.1,10.9,8.2,7.4,8.8,9.9,7.1,8.5,10.2,7.7,6.9,8.7,9.3,10.5,8.0,7.6]; // triệu đồng / ngày mẫu trong tháng
+    const MONTH_FULL_M = [0,0,0,0,0,0,0,0,0,0,0,0]; // reset 23/12/2026: doanh thu tháng tính từ hóa đơn thật
+    const MONTH_BILLS_FULL = [0,0,0,0,0,0,0,0,0,0,0,0];
+    const DAILY_M = [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]; // reset 23/12/2026
     function fmtFull(n){ if(n >= 1000000000) return (n / 1000000000).toLocaleString('vi-VN', {maximumFractionDigits:2}) + ' tỷ'; if(n >= 1000000) return Math.round(n / 1000000).toLocaleString('vi-VN') + 'tr'; return fmt(n); }
-    function todayBillCount(){ return 36 + (BILLS.length - 8); }
+    function todayBillCount(){ return BILLS.length; }
     function dailySeries(){
       const day = new Date().getDate(), arr = [];
       for(let i = 1; i < day; i++) arr.push({day:i, rev: Math.round(DAILY_M[(i - 1) % DAILY_M.length] * 1000000), today:false});
@@ -1893,7 +1893,7 @@
       return arr;
     }
     function monthToDateRev(){ return dailySeries().reduce((s,x) => s + x.rev, 0); }
-    function monthToDateBills(){ return (new Date().getDate() - 1) * 40 + todayBillCount(); }
+    function monthToDateBills(){ return todayBillCount(); }
     function monthsOfYear(){
       const cm = new Date().getMonth(), arr = [];
       for(let m = 0; m < 12; m++){
@@ -1916,7 +1916,7 @@
       const mBills = monthToDateBills();
       const prevSame = MONTH_FULL_M[(mo + 11) % 12] * 1000000 / 30 * day;
       const bestDay = series.reduce((a,b) => b.rev > a.rev ? b : a, series[0]);
-      const maxD = Math.max(...series.map(x => x.rev));
+      const maxD = Math.max(1, ...series.map(x => x.rev));
       const W = 640, H = 190, bw = W / series.length;
       const bars = series.map((x, i) => {
         const bh = Math.max(4, Math.round(x.rev / maxD * 128));
@@ -2860,7 +2860,7 @@
     }
     function aiDailyReport(){
       const rev = todayRevenue(), y = aiYesterday();
-      const pct = y ? Math.round((rev - y.rev) / y.rev * 1000) / 10 : null;
+      const pct = y && y.rev ? Math.round((rev - y.rev) / y.rev * 1000) / 10 : null;
       const top = aiTopDish(), peak = aiPeak(), low = lowStock();
       const free = TABLES.filter(t => tableState(t).k === 'free').length;
       return '<b>BÁO CÁO NGÀY — ' + esc(SHOP.name) + '</b><br>' +
@@ -2914,7 +2914,7 @@
         const y = aiYesterday();
         if(!y) return 'Chưa có dữ liệu hôm qua (hôm nay là đầu tháng trong dữ liệu báo cáo). Doanh thu hôm nay hiện là ' + fmt(todayRevenue()) + '.';
         const rev = todayRevenue();
-        const pct = Math.round((rev - y.rev) / y.rev * 1000) / 10;
+        const pct = y && y.rev ? Math.round((rev - y.rev) / y.rev * 1000) / 10 : 0;
         return 'Doanh thu <b>hôm qua</b>: ' + fmt(y.rev) + '. Hôm nay đang ở mức ' + fmt(rev) + ' — ' + (pct >= 0 ? 'cao hơn' : 'thấp hơn') + ' hôm qua ' + Math.abs(pct) + '%.';
       }
       if(has('tuan')){
@@ -2924,7 +2924,7 @@
       }
       if(has('doanh thu', 'hom nay', 'tong quan', 'tinh hinh')){
         const y = aiYesterday();
-        const pct = y ? Math.round((todayRevenue() - y.rev) / y.rev * 1000) / 10 : null;
+        const pct = y && y.rev ? Math.round((todayRevenue() - y.rev) / y.rev * 1000) / 10 : null;
         return 'Doanh thu <b>hôm nay</b>: <b>' + fmt(todayRevenue()) + '</b>' + (pct !== null ? ' (' + (pct >= 0 ? '▲ tăng ' : '▼ giảm ') + Math.abs(pct) + '% so với hôm qua)' : '') + '.<br>Đã thu ' + todayBillCount() + ' hóa đơn · đang phục vụ ' + activeOrders().length + ' đơn · bếp còn ' + kitchenCount() + ' món chờ nấu.';
       }
       return 'Tôi là Trợ lý AI Hải Béo — tôi trả lời từ dữ liệu thật của quán. Anh/chị thử hỏi:<br>• "Doanh thu hôm nay?" / "Doanh thu hôm qua?" / "Doanh thu tuần này?"<br>• "Món bán chạy nhất?"<br>• "Bàn nào đang trống?"<br>• "Nguyên liệu nào sắp hết?"<br>• "Khách VIP là ai?" / "Ai đang nợ?"<br>• "Lãi hôm nay bao nhiêu?" · "Giờ cao điểm?"<br>• "Báo cáo ngày" hoặc "Gợi ý khuyến mãi"';
@@ -2932,7 +2932,7 @@
     function aiInsightsHTML(){
       const ds = dailySeries();
       const today = ds[ds.length - 1], y = ds.length > 1 ? ds[ds.length - 2] : null;
-      const pct = y ? Math.round((today.rev - y.rev) / y.rev * 1000) / 10 : null;
+      const pct = y && y.rev ? Math.round((today.rev - y.rev) / y.rev * 1000) / 10 : null;
       const topRev = [...MENU].sort((a, b) => b.sold * b.price - a.sold * a.price)[0];
       const totDish = MENU.reduce((s, m) => s + m.sold * m.price, 0);
       const share = totDish ? Math.round(topRev.sold * topRev.price / totDish * 100) : 0;
