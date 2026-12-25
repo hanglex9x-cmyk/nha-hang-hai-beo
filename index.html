@@ -1222,15 +1222,36 @@
       openSheet('<div style="display:flex;align-items:center;gap:10px"><h3>Thêm món · ' + tid.replace('B','Bàn ') + '</h3><button class="btn btn-ghost btn-sm" style="margin-left:auto" data-close="1">Đóng</button></div>' +
         '<p style="color:var(--muted);font-size:13.5px;margin:4px 0 12px">Đang áp dụng <b>' + menuModeLabel() + '</b>' + (MENU_OVERRIDE !== 'auto' ? ' (đang ép xem trên máy này)' : ' — tự chuyển theo giờ') + '. Chạm + để thêm món vào đơn của bàn. Món sẽ vào thẳng màn hình bếp.</p>' +
         '<div class="field"><label>Nguồn đơn (áp dụng khi tạo đơn mới)</label><select id="staffSrc">' + HB_CHANNELS.map(c => '<option' + (c === 'Tại quán' ? ' selected' : '') + '>' + c + '</option>').join('') + '</select></div>' +
+        '<div class="search-box" style="margin-bottom:10px">' + IC.search + '<input id="staffSearch" placeholder="Tìm món… gõ không dấu cũng được, vd: lau ech"></div>' +
         '<div style="display:flex;flex-direction:column;gap:8px;max-height:46dvh;overflow-y:auto">' +
-        avail.map(m => '<div style="background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 11px"><div style="display:flex;align-items:center;gap:11px"><img src="' + dishImgSrc(m) + '" alt="" style="width:46px;height:46px;border-radius:9px;object-fit:cover"><div style="flex:1;min-width:0"><b style="font-size:14px">' + esc(m.name) + '</b><div style="font-size:13px;color:var(--brand-deep);font-weight:700">' + fmt(m.price) + '</div></div><span class="chip gray" data-cnt="' + m.id + '">0</span><button class="btn btn-brand btn-sm" data-add="' + m.id + '">+ Thêm</button></div>' +
+        avail.map(m => '<div data-srow="' + m.id + '" style="background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 11px"><div style="display:flex;align-items:center;gap:11px"><img src="' + dishImgSrc(m) + '" alt="" style="width:46px;height:46px;border-radius:9px;object-fit:cover"><div style="flex:1;min-width:0"><b style="font-size:14px">' + esc(m.name) + '</b><div style="font-size:13px;color:var(--brand-deep);font-weight:700">' + fmt(m.price) + '</div></div><span class="qty-ctl"><button class="minus" data-sdec="' + m.id + '" aria-label="Giảm">−</button><span class="n" data-cnt="' + m.id + '">0</span><button class="plus" data-sinc="' + m.id + '" aria-label="Tăng">+</button></span></div>' +
           '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;align-items:center">' + NOTE_CHIPS.map(c => '<button class="btn btn-ghost btn-sm" data-nchip="' + m.id + '|' + c + '" style="padding:3px 9px;font-size:12px">' + c + '</button>').join('') + '<input data-noteinp="' + m.id + '" placeholder="Ghi chú món này…" style="flex:1;min-width:130px;border:1px solid var(--line);border-radius:9px;padding:6px 9px;font-size:13px"></div></div>').join('') +
         '</div><button class="btn btn-brand" style="width:100%;margin-top:14px" id="staffConfirm">Gửi bếp</button>');
       const picked = {};
-      $$('#modalRoot [data-add]').forEach(b => b.addEventListener('click', () => {
-        picked[b.dataset.add] = (picked[b.dataset.add] || 0) + 1;
-        $('#modalRoot [data-cnt="' + b.dataset.add + '"]').textContent = picked[b.dataset.add];
-      }));
+      const syncPicked = () => {
+        const entries = Object.entries(picked).filter(([,q]) => q > 0);
+        const n = entries.reduce((s,[,q]) => s + q, 0);
+        const amt = entries.reduce((s,[mid,q]) => { const dish = avail.find(m => m.id === mid); return s + (dish ? dish.price * q : 0); }, 0);
+        const btn = $('#staffConfirm');
+        if(btn) btn.textContent = n ? 'Gửi bếp (' + n + ' món · ' + fmt(amt) + ')' : 'Gửi bếp';
+      };
+      const setQty = (mid, q) => {
+        q = Math.max(0, q);
+        if(q === 0) delete picked[mid]; else picked[mid] = q;
+        const cnt = $('#modalRoot [data-cnt="' + mid + '"]');
+        if(cnt) cnt.textContent = q;
+        syncPicked();
+      };
+      $$('#modalRoot [data-sinc]').forEach(b => b.addEventListener('click', () => setQty(b.dataset.sinc, (picked[b.dataset.sinc] || 0) + 1)));
+      $$('#modalRoot [data-sdec]').forEach(b => b.addEventListener('click', () => setQty(b.dataset.sdec, (picked[b.dataset.sdec] || 0) - 1)));
+      const sSearch = $('#staffSearch');
+      if(sSearch) sSearch.addEventListener('input', () => {
+        const q = normVN(sSearch.value.trim());
+        avail.forEach(m => {
+          const row = $('#modalRoot [data-srow="' + m.id + '"]');
+          if(row) row.style.display = (!q || normVN(m.name).includes(q) || normVN(m.cat).includes(q)) ? '' : 'none';
+        });
+      });
       $$('#modalRoot [data-nchip]').forEach(b => b.addEventListener('click', () => {
         const parts = b.dataset.nchip.split('|');
         const inp = $('#modalRoot [data-noteinp="' + parts[0] + '"]');
@@ -2033,6 +2054,7 @@
       renderAll();
     }
     function cartCount(){ return Object.values(gCart).reduce((s,q) => s + q, 0); }
+    function normVN(s){ return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd'); }
     function cartTotal(){ return Object.entries(gCart).reduce((s,[id,q]) => { const m = curDishOf(id); return s + (m ? m.price * q : 0); }, 0); }
     function renderGuest(){
       const root = $('#phoneRoot');
@@ -2048,7 +2070,7 @@
       // --- màn menu --- (menu ngày/đêm tự chuyển theo khung giờ)
       const cats = ['Tất cả', ...menuCatsNow()];
       if(!cats.includes(gCat)) gCat = 'Tất cả';
-      let list = menuItemsNow().filter(m => (gCat === 'Tất cả' || m.cat === gCat) && m.name.toLowerCase().includes(gQuery.toLowerCase()));
+      let list = menuItemsNow().filter(m => (gCat === 'Tất cả' || m.cat === gCat) && normVN(m.name).includes(normVN(gQuery)));
       const myOrders = ordersOfTable(gTable);
       root.innerHTML =
         '<div class="g-scroll" id="gScroll">' +
