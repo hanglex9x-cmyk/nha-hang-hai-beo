@@ -2135,6 +2135,7 @@
         const o = {id:newOrderId(), table:gTable, src:'QR', at:Date.now(), note, paid:false, by:'',
           items: entries.map(([id, q]) => { const base = menuById(id); if(base) base.sold += q; const ni = $('#modalRoot [data-gnote="' + id + '"]'); const cur = curDishOf(id); return {mid:id, qty:q, price: cur ? cur.price : (base ? base.price : 0), note: ni ? ni.value.trim() : '', st:'cho'}; })};
         hbApi('saveorder', {order: o});
+        hbGuestConfirm(o.id);
         ORDERS.push(o);
         gCart = {};
         feedPush('receipt', 'brand', 'Đơn ' + o.id + ' · ' + banLabel(gTable), 'Khách quét QR đặt ' + o.items.reduce((s,i) => s + i.qty, 0) + ' món');
@@ -2559,19 +2560,98 @@
         id: o.id, ban: o.table || '', channel: chanOf(o), customerId: o.customerId || '',
         total: withVAT(orderTotal(o)), costTotal: (o.items || []).reduce((s, it) => s + dishCost(it.mid) * it.qty, 0),
         note: o.note || '', createdAt: new Date(o.at || Date.now()).toISOString(),
-        items: (o.items || []).map(it => { const m = menuById(it.mid); return {menuId: it.mid, name: m ? m.name : it.mid, qty: it.qty, price: it.price != null ? it.price : (m ? m.price : 0), cost: Math.round(dishCost(it.mid)), note: it.note || '', st: it.st || 'cho'}; })
+        items: (o.items || []).map(it => { const m = menuById(it.mid); return {menuId: it.mid, name: m ? m.name : it.mid, qty: it.qty, price: it.price != null ? it.price : (m ? m.price : 0), cost: Math.round(dishCost(it.mid)), note: it.note || '', st: it.st || 'cho', printedQty: it.printedQty || 0}; })
       };
+    }
+    /* HỘP THƯ GỬI LẠI (fix 26/12 — đơn order trên điện thoại chỉ hiện ở máy đó):
+       fetch no-cors là "bắn rồi quên": rớt mạng/Apps Script chậm là đơn nằm lại máy order,
+       máy khác/laptop không bao giờ thấy. Nay saveorder/payorder vào hộp thư chờ xác nhận:
+       mỗi lượt poll đối chiếu Sheet, chưa thấy đơn (hoặc thiếu món/chưa thanh toán) thì
+       TỰ GỬI LẠI sau 8 giây, lặp tới khi Sheet xác nhận. Hộp thư lưu localStorage nên
+       tải lại trang giữa chừng vẫn gửi tiếp. saveorder/payorder phía Sheet đều idempotent. */
+    let HB_OUTBOX = {};
+    try { HB_OUTBOX = JSON.parse(localStorage.getItem('haibeo_outbox') || '{}') || {}; } catch(e){ HB_OUTBOX = {}; }
+    function hbOutboxSave(){ try { localStorage.setItem('haibeo_outbox', JSON.stringify(HB_OUTBOX)); } catch(e){} }
+    function hbOutboxAdd(key, entry){
+      const old = HB_OUTBOX[key];
+      HB_OUTBOX[key] = Object.assign({}, entry, {since: old ? old.since : Date.now(), lastTry: Date.now(), warned: old ? old.warned : false});
+      hbOutboxSave();
+    }
+    function hbSendRaw(action, payload){
+      if(!SHOP.apiUrl) return;
+      const rec = Object.assign({action, at: Date.now(), by: (typeof CUR_USER !== 'undefined' && CUR_USER) ? CUR_USER.name : ''}, payload || {});
+      let wire = rec;
+      if(action === 'saveorder' && rec.order) wire = Object.assign({}, rec, {order: hbWireOrder(rec.order)});
+      try { fetch(SHOP.apiUrl, {method: 'POST', mode: 'no-cors', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(wire)}); } catch(e){}
     }
     function hbApi(action, payload){
       const rec = Object.assign({action, at: Date.now(), by: (typeof CUR_USER !== 'undefined' && CUR_USER) ? CUR_USER.name : ''}, payload || {});
       HB_LOG.push(rec);
       try { localStorage.setItem('haibeo_orders', JSON.stringify(HB_LOG.slice(-300))); } catch(e){}
-      if(SHOP.apiUrl){
-        let wire = rec;
-        if(action === 'saveorder' && rec.order) wire = Object.assign({}, rec, {order: hbWireOrder(rec.order)});
-        try { fetch(SHOP.apiUrl, {method: 'POST', mode: 'no-cors', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(wire)}); } catch(e){}
+      if(action === 'saveorder' && payload && payload.order && !payload.order.paid){
+        hbOutboxAdd('save:' + payload.order.id, {kind: 'save', order: JSON.parse(JSON.stringify(payload.order))});
       }
+      if(action === 'payorder' && payload && payload.orders && payload.orders.length){
+        const payPayload = Object.assign({}, payload); delete payPayload.bill;
+        hbOutboxAdd('pay:' + payload.orders.join(','), {kind: 'pay', payload: payPayload});
+      }
+      hbSendRaw(action, payload);
       return rec;
+    }
+    /* Đối chiếu hộp thư với dữ liệu poll: xác nhận xong thì xóa, chưa thấy thì gửi lại. */
+    function hbOutboxCheck(data){
+      const keys = Object.keys(HB_OUTBOX);
+      if(!keys.length) return;
+      const srvOrders = {}; (data.orders || []).forEach(r => { srvOrders[r.MaDon] = r; });
+      const srvQty = {};
+      (data.details || []).forEach(d => { srvQty[d.MaDon] = (srvQty[d.MaDon] || 0) + (Number(d.SoLuong) || 0); });
+      let dirty = false;
+      keys.forEach(key => {
+        const e = HB_OUTBOX[key];
+        let confirmed = false;
+        if(e.kind === 'save'){
+          const wantQty = (e.order.items || []).reduce((s, it) => s + it.qty, 0);
+          confirmed = !!srvOrders[e.order.id] && (srvQty[e.order.id] || 0) >= wantQty;
+        } else if(e.kind === 'pay'){
+          confirmed = (e.payload.orders || []).every(id => srvOrders[id] && srvOrders[id].TrangThai === 'thanhtoan');
+        }
+        if(confirmed){ delete HB_OUTBOX[key]; dirty = true; return; }
+        if(Date.now() - e.lastTry >= 8000){
+          e.lastTry = Date.now(); dirty = true;
+          if(e.kind === 'save') hbSendRaw('saveorder', {order: e.order});
+          else {
+            // Đơn chưa lên Sheet thì thanh toán gửi trước cũng bị Sheet bỏ qua → đẩy đơn lên trước
+            (e.payload.orders || []).forEach(id => {
+              const local = ORDERS.find(o => o.id === id);
+              if(local && !srvOrders[id]) hbSendRaw('saveorder', {order: local});
+            });
+            hbSendRaw('payorder', e.payload);
+          }
+        }
+        if(!e.warned && Date.now() - e.since > 20000){
+          e.warned = true; dirty = true;
+          toast('Đơn chưa lên được hệ thống (mạng yếu) — app đang tự gửi lại, đừng tắt trang này', true);
+        }
+      });
+      if(dirty) hbOutboxSave();
+    }
+    /* Khách QR không chạy poll nhân viên: tự đối chiếu đơn vừa gửi với Sheet,
+       chưa thấy thì gửi lại (tối đa ~1 phút) để đơn không mất khi rớt mạng. */
+    function hbGuestConfirm(orderId, tries){
+      tries = tries || 0;
+      if(tries > 12 || !HB_OUTBOX['save:' + orderId]) return;
+      setTimeout(() => {
+        hbApiGet('poll', {}).then(r => {
+          if(r && r.ok) hbOutboxCheck(r);
+          if(HB_OUTBOX['save:' + orderId]) hbGuestConfirm(orderId, tries + 1);
+        }).catch(() => hbGuestConfirm(orderId, tries + 1));
+      }, 5000);
+    }
+    /* Mở app: đơn còn trong hộp thư mà chưa có trong danh sách thì khôi phục + gửi lại ngay. */
+    function hbOutboxRestore(){
+      Object.values(HB_OUTBOX).forEach(e => {
+        if(e.kind === 'save' && e.order && !ORDERS.some(o => o.id === e.order.id)) ORDERS.push(e.order);
+      });
     }
     /* ===== TÀI KHOẢN NHÂN VIÊN — ĐỒNG BỘ 2 CHIỀU VỚI GOOGLE SHEET (chốt 09/12 chiều) =====
        Trước đây HB.staff chỉ nằm trong localStorage của từng máy: Quản lý tạo user trên máy
@@ -2699,22 +2779,44 @@
         const local = ORDERS.find(o => o.id === id);
         if(!local){
           const items = [];
-          dets.forEach(d => { if(menuById(d.MaMon)) items.push({mid: d.MaMon, qty: Number(d.SoLuong) || 1, price: Number(d.DonGia) || undefined, note: d.GhiChu || '', st: hbSrvItemSt(d) || 'cho'}); });
+          dets.forEach(d => { if(menuById(d.MaMon)) items.push({mid: d.MaMon, qty: Number(d.SoLuong) || 1, price: Number(d.DonGia) || undefined, note: d.GhiChu || '', st: hbSrvItemSt(d) || 'cho', printedQty: Number(d.DaIn) || 0}); });
           ORDERS.push({id: id, table: row.Ban || '', src: row.Kenh || 'Tại quán', at: Date.parse(row.ThoiGian) || Date.now(), note: row.GhiChu || '', paid: serverPaid, by: '', items: items});
           changed = true;
           return;
         }
         if(local.paid) return;
         if(serverPaid){ local.paid = true; changed = true; return; }
-        dets.forEach((d, ix) => {
-          const srvSt = hbSrvItemSt(d);
-          if(ix < local.items.length){
-            if(srvSt && ST_RANK[srvSt] > ST_RANK[local.items[ix].st]){ local.items[ix].st = srvSt; changed = true; }
-          } else if(menuById(d.MaMon)){
-            local.items.push({mid: d.MaMon, qty: Number(d.SoLuong) || 1, price: Number(d.DonGia) || undefined, note: d.GhiChu || '', st: srvSt || 'cho'});
-            changed = true;
-          }
+        /* Số đã in phiếu bếp đồng bộ từ Sheet (DaIn) — máy nào in cũng tính chung. */
+        dets.forEach(d => {
+          const li = local.items.find(it => it.mid === d.MaMon);
+          const srvIn = Number(d.DaIn) || 0;
+          if(li && srvIn > (li.printedQty || 0)){ li.printedQty = srvIn; changed = true; }
         });
+        if(HB_OUTBOX['save:' + id]){
+          /* Máy này vừa sửa đơn, Sheet chưa xác nhận: giữ bản local, chỉ nhận trạng thái bếp. */
+          dets.forEach(d => {
+            const li = local.items.find(it => it.mid === d.MaMon);
+            const srvSt = hbSrvItemSt(d);
+            if(li && srvSt && ST_RANK[srvSt] > ST_RANK[li.st]){ li.st = srvSt; changed = true; }
+          });
+          return;
+        }
+        /* Không còn chờ gửi: dựng lại món theo Sheet để thấy món gọi thêm/số lượng
+           từ máy khác (trước đây chỉ nhận trạng thái, số lượng tăng không hiện). */
+        const srvItems = [];
+        dets.forEach(d => { if(menuById(d.MaMon)) srvItems.push({mid: d.MaMon, qty: Number(d.SoLuong) || 1, price: Number(d.DonGia) || undefined, note: d.GhiChu || '', st: hbSrvItemSt(d) || 'cho', printedQty: Number(d.DaIn) || 0}); });
+        if(srvItems.length){
+          srvItems.forEach(si => {
+            const li = local.items.find(it => it.mid === si.mid);
+            if(li){
+              si.printedQty = Math.max(si.printedQty, li.printedQty || 0);
+              if(ST_RANK[li.st] > ST_RANK[si.st]) si.st = li.st;
+            }
+          });
+          const before = JSON.stringify(local.items.map(it => [it.mid, it.qty, it.st, it.printedQty || 0]));
+          const after = JSON.stringify(srvItems.map(it => [it.mid, it.qty, it.st, it.printedQty || 0]));
+          if(before !== after){ local.items = srvItems; changed = true; }
+        }
       });
       (data.calls || []).forEach(c => {
         if(!c.id || HB_SEEN_CALLS[c.id]) return;
@@ -2734,10 +2836,11 @@
     function hbPoll(){
       if(!SHOP.apiUrl || guestActive() || hbPollBusy || !CUR_USER) return;
       hbPollBusy = true;
-      hbApiGet('poll', {since: HB_POLL_SINCE}).then(r => { if(r && r.ok) hbMergeRemote(r); }).catch(() => {}).then(() => { hbPollBusy = false; });
+      hbApiGet('poll', {since: HB_POLL_SINCE}).then(r => { if(r && r.ok){ hbOutboxCheck(r); hbMergeRemote(r); } }).catch(() => {}).then(() => { hbPollBusy = false; });
     }
     setInterval(hbPoll, 4000);
     setTimeout(hbPoll, 1500);
+    hbOutboxRestore();
 
     /* ---- Đăng nhập nhân viên bằng SĐT + PIN, phân quyền ---- */
     HB.staff.forEach((s, i) => { if(!s.phone) s.phone = '090100000' + (i + 1); if(!s.pin) s.pin = '1234'; });
@@ -2819,6 +2922,7 @@
       $('#posArea').innerHTML = '<div class="pos' + (posPaper === 58 ? ' w58' : '') + '" style="width:' + (posPaper === 58 ? '48mm' : '72mm') + '"><div class="pc ttl">PHIẾU BẾP' + (isExtra ? ' · MÓN GỌI THÊM' : '') + '</div><div class="pr"><span>' + banLabel(o.table) + '</span><span>' + o.id + '</span></div><div class="pr"><span>' + timeStr(o.at) + ' · ' + new Date(o.at).toLocaleDateString('vi-VN') + '</span><span>' + chanOf(o) + '</span></div><div class="phr"></div>' + rows + (o.note ? '<div class="phr"></div><div class="pn">Ghi chú cả đơn: ' + esc(o.note) + '</div>' : '') + '<div class="phr"></div><div class="pc">' + esc(SHOP.name) + '</div></div>';
       $('#pageRule').textContent = '@media print{@page{size:' + posPaper + 'mm auto;margin:0}}';
       o.items.forEach(it => { it.printedQty = it.qty; });
+      hbApi('printmark', {orderId: o.id, items: o.items.map(it => ({mid: it.mid, printedQty: it.qty}))});
       window.print();
       return true;
     }
