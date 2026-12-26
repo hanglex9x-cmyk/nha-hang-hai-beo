@@ -1451,6 +1451,18 @@
           (SHOP.wifi ? '<div class="pc">WiFi: ' + esc(SHOP.wifi) + '</div>' : '') +
         '</div>';
     }
+    function printTestSlip(isBill){
+      const now = new Date();
+      if(isBill){
+        const bill = {id: 'HD-TEST', table: 'B01', at: now.getTime(), chan: 'Tại quán', vatRate: 0, method: 'Tiền mặt'};
+        const os = [{items: [{mid: MENU[0].id, qty: 1, price: MENU[0].price, note: 'Phiếu in thử'}]}];
+        fillPOS(bill, os, MENU[0].price, MENU[0].price);
+      } else {
+        $('#posArea').innerHTML = '<div class="pos' + (posPaper === 58 ? ' w58' : '') + '" style="width:' + (posPaper === 58 ? '48mm' : '72mm') + '"><div class="pc ttl">PHIẾU BẾP · IN THỬ</div><div class="pr"><span>Tầng 1 – 01</span><span>TEST</span></div><div class="pr"><span>' + timeStr(now.getTime()) + ' · ' + now.toLocaleDateString('vi-VN') + '</span><span>Tại quán</span></div><div class="phr"></div><div class="pr"><span>1 x ' + esc(MENU[0].name) + '</span></div><div class="pn">(phiếu in thử từ điện thoại)</div><div class="phr"></div><div class="pc">' + esc(SHOP.name) + '</div></div>';
+        $('#pageRule').textContent = '@media print{@page{size:' + posPaper + 'mm auto;margin:0}}';
+      }
+      window.print();
+    }
     function fillPOS(bill, os, sub, total){
       $('#posArea').innerHTML = posReceiptHTML(bill, os, sub, total, false);
       $('#pageRule').textContent = '@media print{@page{size:' + posPaper + 'mm auto;margin:0}}';
@@ -1801,6 +1813,17 @@
           '</div>' +
           '<div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:4px"><button class="btn btn-brand" id="sSave">Lưu & áp dụng ngay</button><button class="btn btn-ghost" id="sReset">Khôi phục thông tin mẫu</button></div>' +
           '<p style="font-size:12.5px;color:var(--muted);margin:12px 0 0">Thông tin này áp dụng ngay lên mọi nơi đang hiện tên quán: menu chính, đầu trang phía khách, hóa đơn, phiếu in POS, file hóa đơn .txt và thẻ QR bàn. Bản demo tải lại trang là quay về thông tin mẫu — bản chính thức nối Sheet của quán sẽ lưu bền.</p>' +
+        '</div>' +
+        '<div class="panel" style="padding:18px;max-width:640px;margin-top:16px">' +
+          '<h3 style="margin:0 0 6px">In bằng điện thoại ra máy in KPOS (LAN)</h3>' +
+          '<p style="color:var(--muted);font-size:13.5px;line-height:1.65;margin:0 0 10px">Làm <b>một lần trên mỗi điện thoại Android</b>:<br>' +
+          '1. Điện thoại bắt <b>cùng WiFi</b> với máy in KPOS.<br>' +
+          '2. Vào CH Play cài app <b>Bluetooth-USB Thermal Printer+</b>, mở app, thêm máy in <b>WiFi/Network</b> bằng <b>địa chỉ IP</b> của máy in KPOS (bên máy in đã setup LAN, hỏi họ IP), cổng <b>9100</b>, khổ giấy <b>80mm</b>.<br>' +
+          '3. Bật dịch vụ in của app đó trong Cài đặt điện thoại nếu app yêu cầu.<br>' +
+          'Sau đó trong app này bấm <b>In phiếu bếp / In hóa đơn</b>, hộp in của điện thoại hiện lên, chọn máy in KPOS là ra giấy. Lần sau máy tự nhớ.<br>' +
+          '<b>iPhone:</b> máy KPOS không có AirPrint nên không in thẳng được, dùng điện thoại Android hoặc máy tính thu ngân.</p>' +
+          '<div style="display:flex;gap:9px;flex-wrap:wrap"><button class="btn btn-brand" id="sPrintTest">In thử phiếu bếp</button><button class="btn btn-ghost" id="sPrintTestBill">In thử hóa đơn</button></div>' +
+          '<p style="font-size:12.5px;color:var(--muted);margin:10px 0 0">In thử ra đúng khổ giấy, chữ rõ, không bị cắt mép là dùng được. Nếu hộp in không thấy máy KPOS: kiểm tra điện thoại có cùng WiFi không và app in đã thêm đúng IP chưa.</p>' +
         '</div>';
       const fileIn = $('#sLogoFile'), pick = $('#sLogoPick'), slot = $('#sLogoSlot');
       const syncLogo = () => {
@@ -1839,6 +1862,9 @@
         applyShop(); renderAll();
         toast('Đã khôi phục tên, địa chỉ, số điện thoại và logo mẫu');
       });
+      const pt = $('#sPrintTest'), ptb = $('#sPrintTestBill');
+      if(pt) pt.addEventListener('click', () => printTestSlip(false));
+      if(ptb) ptb.addEventListener('click', () => printTestSlip(true));
     }
 
     /* ================== BÁO CÁO ================== */
@@ -2570,7 +2596,7 @@
        mỗi lượt poll đối chiếu Sheet, chưa thấy đơn (hoặc thiếu món/chưa thanh toán) thì
        TỰ GỬI LẠI sau 8 giây, lặp tới khi Sheet xác nhận. Hộp thư lưu localStorage nên
        tải lại trang giữa chừng vẫn gửi tiếp. saveorder/payorder phía Sheet đều idempotent. */
-    const HB_BUILD = '20261226-1905';
+    const HB_BUILD = '20261226-1930';
     let HB_OUTBOX = {};
     try { HB_OUTBOX = JSON.parse(localStorage.getItem('haibeo_outbox') || '{}') || {}; } catch(e){ HB_OUTBOX = {}; }
     function hbOutboxSave(){ try { localStorage.setItem('haibeo_outbox', JSON.stringify(HB_OUTBOX)); } catch(e){} }
