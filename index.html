@@ -429,6 +429,7 @@
             <div class="sub" id="pageSub"></div>
           </div>
           <div class="top-spacer"></div>
+          <div class="clock-chip" id="syncChip" title="Trạng thái đồng bộ giữa các máy"><span id="syncDot" style="width:9px;height:9px;border-radius:50%;background:#9ca3af;display:inline-block"></span><span id="syncTxt">Đồng bộ…</span></div>
           <div class="clock-chip">
             <svg class="ic" style="width:16px;height:16px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
             <span id="clock">--:--</span>
@@ -2569,6 +2570,7 @@
        mỗi lượt poll đối chiếu Sheet, chưa thấy đơn (hoặc thiếu món/chưa thanh toán) thì
        TỰ GỬI LẠI sau 8 giây, lặp tới khi Sheet xác nhận. Hộp thư lưu localStorage nên
        tải lại trang giữa chừng vẫn gửi tiếp. saveorder/payorder phía Sheet đều idempotent. */
+    const HB_BUILD = '20261226-1905';
     let HB_OUTBOX = {};
     try { HB_OUTBOX = JSON.parse(localStorage.getItem('haibeo_outbox') || '{}') || {}; } catch(e){ HB_OUTBOX = {}; }
     function hbOutboxSave(){ try { localStorage.setItem('haibeo_outbox', JSON.stringify(HB_OUTBOX)); } catch(e){} }
@@ -2596,6 +2598,8 @@
         hbOutboxAdd('pay:' + payload.orders.join(','), {kind: 'pay', payload: payPayload});
       }
       hbSendRaw(action, payload);
+      if(typeof hbSyncUI === 'function') hbSyncUI('ok');
+      if(typeof hbPoll === 'function') setTimeout(hbPoll, 1200);
       return rec;
     }
     /* Đối chiếu hộp thư với dữ liệu poll: xác nhận xong thì xóa, chưa thấy thì gửi lại. */
@@ -2670,6 +2674,15 @@
       return hbApiGet('config').then(r => {
         if(!r || !r.ok || !Array.isArray(r.config)) return false;
         const kv = {}; r.config.forEach(row => { if(row.Khoa) kv[row.Khoa] = row.GiaTri; });
+        if(kv.AppBuild && typeof HB_BUILD !== 'undefined' && String(kv.AppBuild) !== HB_BUILD && !document.getElementById('hbUpdateBar')){
+          const bar = document.createElement('div'); bar.id = 'hbUpdateBar';
+          bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;background:#b91c1c;color:#fff;padding:14px 16px;border-radius:14px;font-weight:700;display:flex;gap:12px;align-items:center;justify-content:space-between;box-shadow:0 10px 30px rgba(0,0,0,.35)';
+          bar.innerHTML = '<span>App có bản mới — máy này đang chạy bản cũ, dễ lỗi đồng bộ.</span>';
+          const btn = document.createElement('button'); btn.textContent = 'Tải lại ngay';
+          btn.style.cssText = 'background:#fff;color:#b91c1c;border:0;border-radius:10px;padding:10px 16px;font-weight:800;cursor:pointer;white-space:nowrap';
+          btn.onclick = () => location.reload();
+          bar.appendChild(btn); document.body.appendChild(bar);
+        }
         let changed = false;
         const cfg = {dayFrom: normHM(kv.MenuNgayTu) || MENU_CFG.dayFrom, nightFrom: normHM(kv.MenuDemTu) || MENU_CFG.nightFrom, nightTo: normHM(kv.MenuDemDen) || MENU_CFG.nightTo};
         if(JSON.stringify(cfg) !== JSON.stringify(MENU_CFG)){ MENU_CFG = cfg; changed = true; }
@@ -2833,12 +2846,21 @@
       if(data.serverTime) HB_POLL_SINCE = data.serverTime;
       if(changed && !guestActive()) renderAll();
     }
+    function hbSyncUI(state){
+      const dot = document.getElementById('syncDot'), txt = document.getElementById('syncTxt');
+      if(!dot || !txt) return;
+      const pending = Object.keys(HB_OUTBOX).length;
+      if(state === 'err'){ dot.style.background = '#dc2626'; txt.textContent = 'Mất kết nối — đang thử lại'; return; }
+      if(pending){ dot.style.background = '#f59e0b'; txt.textContent = 'Đang gửi ' + pending + ' đơn lên hệ thống…'; return; }
+      dot.style.background = '#16a34a';
+      txt.textContent = 'Đã đồng bộ ' + new Date().toLocaleTimeString('vi-VN', {hour12: false});
+    }
     function hbPoll(){
       if(!SHOP.apiUrl || guestActive() || hbPollBusy || !CUR_USER || document.hidden) return;
       hbPollBusy = true;
-      hbApiGet('poll', {since: HB_POLL_SINCE}).then(r => { if(r && r.ok){ hbOutboxCheck(r); hbMergeRemote(r); } }).catch(() => {}).then(() => { hbPollBusy = false; });
+      hbApiGet('poll', {since: HB_POLL_SINCE}).then(r => { if(r && r.ok){ hbOutboxCheck(r); hbMergeRemote(r); hbSyncUI('ok'); } else hbSyncUI('err'); }).catch(() => hbSyncUI('err')).then(() => { hbPollBusy = false; });
     }
-    setInterval(hbPoll, 4000);
+    setInterval(hbPoll, 3000);
     setTimeout(hbPoll, 1500);
     document.addEventListener('visibilitychange', () => { if(!document.hidden) hbPoll(); });
     hbOutboxRestore();
