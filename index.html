@@ -2834,12 +2834,13 @@
       if(changed && !guestActive()) renderAll();
     }
     function hbPoll(){
-      if(!SHOP.apiUrl || guestActive() || hbPollBusy || !CUR_USER) return;
+      if(!SHOP.apiUrl || guestActive() || hbPollBusy || !CUR_USER || document.hidden) return;
       hbPollBusy = true;
       hbApiGet('poll', {since: HB_POLL_SINCE}).then(r => { if(r && r.ok){ hbOutboxCheck(r); hbMergeRemote(r); } }).catch(() => {}).then(() => { hbPollBusy = false; });
     }
     setInterval(hbPoll, 4000);
     setTimeout(hbPoll, 1500);
+    document.addEventListener('visibilitychange', () => { if(!document.hidden) hbPoll(); });
     hbOutboxRestore();
 
     /* ---- Đăng nhập nhân viên bằng SĐT + PIN, phân quyền ---- */
