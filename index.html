@@ -956,9 +956,10 @@
         if(v.k === 'kho' && typeof HB !== 'undefined' && HB.ings.filter(i => i.stock <= i.min).length) cnt = '<span class="cnt">' + HB.ings.filter(i => i.stock <= i.min).length + '</span>';
         return '<button class="nav-btn' + (curView === v.k ? ' active' : '') + '" data-go="' + v.k + '">' + IC[v.ic] + v.label + cnt + '</button>';
       }).join('');
-      if(renderNav._sig === html + '|' + curView) return;
-      renderNav._sig = html + '|' + curView;
-      $('#sideNav').innerHTML = html;
+      if(renderNav._sig !== html + '|' + curView){
+        renderNav._sig = html + '|' + curView;
+        $('#sideNav').innerHTML = html;
+      }
       const bnKeys = ['tongquan','ban','bep','don','thucdon'].filter(k => (typeof canView !== 'function' || canView(k)));
       $('#bottomNav').innerHTML = bnKeys.map(k => {
         const v = VIEWS.find(x => x.k === k);
@@ -2601,7 +2602,7 @@
        mỗi lượt poll đối chiếu Sheet, chưa thấy đơn (hoặc thiếu món/chưa thanh toán) thì
        TỰ GỬI LẠI sau 8 giây, lặp tới khi Sheet xác nhận. Hộp thư lưu localStorage nên
        tải lại trang giữa chừng vẫn gửi tiếp. saveorder/payorder phía Sheet đều idempotent. */
-    const HB_BUILD = '20261227-1935';
+    const HB_BUILD = '20261227-1940';
     let HB_OUTBOX = {};
     try { HB_OUTBOX = JSON.parse(localStorage.getItem('haibeo_outbox') || '{}') || {}; } catch(e){ HB_OUTBOX = {}; }
     function hbOutboxSave(){ try { localStorage.setItem('haibeo_outbox', JSON.stringify(HB_OUTBOX)); } catch(e){} }
@@ -2780,7 +2781,7 @@
       }).catch(() => { hbStaffPullBusy = false; return false; });
     }
     hbPullStaff();
-    setInterval(hbPullStaff, 60000);
+    setInterval(hbPullStaff, 180000);
     hbPullMenuConfig();
     setInterval(hbPullMenuConfig, 300000);
     /* ================== ĐỒNG BỘ ĐA THIẾT BỊ — POLLING PHÍA QUẢN TRỊ ==================
@@ -2888,12 +2889,22 @@
       dot.style.background = '#16a34a';
       txt.textContent = 'Đã đồng bộ ' + new Date().toLocaleTimeString('vi-VN', {hour12: false});
     }
+    function hbPollDelay(){
+      /* Giờ cao điểm nhiều máy: chia nhịp theo vai + lệch ngẫu nhiên để các máy
+         không dồn hỏi hệ thống cùng một giây. Thu ngân/bếp/quản lý nhanh,
+         điện thoại order chậm hơn, màn hình không liên quan đơn thì thưa hẳn. */
+      let role = ''; try { role = CUR_USER ? CUR_USER.role : ''; } catch(e){}
+      let base = (role === 'Order') ? 8000 : 5000;
+      if(['ban','bep','don','tongquan'].indexOf(curView) < 0) base = 15000;
+      if(Object.keys(HB_OUTBOX).length) base = Math.min(base, 4000);
+      return base + Math.floor(Math.random() * 1500);
+    }
     function hbPoll(){
       if(!SHOP.apiUrl || guestActive() || hbPollBusy || !CUR_USER || document.hidden) return;
       hbPollBusy = true;
       hbApiGet('poll', {since: HB_POLL_SINCE}).then(r => { if(r && r.ok){ hbOutboxCheck(r); hbMergeRemote(r); hbSyncUI('ok'); } else hbSyncUI('err'); }).catch(() => hbSyncUI('err')).then(() => { hbPollBusy = false; });
     }
-    setInterval(hbPoll, 5000);
+    (function hbPollLoop(){ setTimeout(() => { hbPoll(); hbPollLoop(); }, hbPollDelay()); })();
     setTimeout(hbPoll, 1500);
     document.addEventListener('visibilitychange', () => { if(!document.hidden) hbPoll(); });
     hbOutboxRestore();
