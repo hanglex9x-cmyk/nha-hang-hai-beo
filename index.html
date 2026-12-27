@@ -825,7 +825,7 @@
     /* Hậu tố thiết bị trong mã đơn: mỗi máy (điện thoại khách, máy quầy, máy bếp) có 1 mã riêng
        lưu localStorage, để đơn tạo ở nhiều thiết bị không trùng mã DH khi đồng bộ về Sheet. */
     const HB_DEV = (() => { try { let d = localStorage.getItem('haibeo_dev'); if(!d){ d = Math.random().toString(36).slice(2, 5).toUpperCase(); localStorage.setItem('haibeo_dev', d); } return d; } catch(e){ return 'X'; } })();
-    function newOrderId(){ return 'DH' + (orderSeq++) + HB_DEV; }
+    function newOrderId(){ return 'DH' + Date.now().toString(36).toUpperCase() + HB_DEV + Math.random().toString(36).slice(2, 5).toUpperCase(); }
     const ORDERS = []; // reset 23/12/2026: chạy thử nghiệm, không còn đơn mẫu
     const BILLS = []; // reset 23/12/2026: không còn hóa đơn mẫu
     const BASE_REVENUE = 0; // reset 23/12/2026: doanh thu tính từ hóa đơn thật
@@ -2607,7 +2607,7 @@
        mỗi lượt poll đối chiếu Sheet, chưa thấy đơn (hoặc thiếu món/chưa thanh toán) thì
        TỰ GỬI LẠI sau 8 giây, lặp tới khi Sheet xác nhận. Hộp thư lưu localStorage nên
        tải lại trang giữa chừng vẫn gửi tiếp. saveorder/payorder phía Sheet đều idempotent. */
-    const HB_BUILD = '20261227-2125';
+    const HB_BUILD = '20261227-2135';
     let HB_OUTBOX = {};
     try { HB_OUTBOX = JSON.parse(localStorage.getItem('haibeo_outbox') || '{}') || {}; } catch(e){ HB_OUTBOX = {}; }
     function hbOutboxSave(){ try { localStorage.setItem('haibeo_outbox', JSON.stringify(HB_OUTBOX)); } catch(e){} }
@@ -2658,17 +2658,12 @@
         }
         if(confirmed){ delete HB_OUTBOX[key]; dirty = true; return; }
         e.tries = (e.tries || 0);
-        if(Date.now() - e.since > 180000 && e.kind === 'pay'){
-          delete HB_OUTBOX[key]; dirty = true;
-          toast('Thanh toán chờ quá lâu, app lấy trạng thái từ hệ thống', true);
-          return;
-        }
         if(e.kind === 'save' && (!e.order.items || !e.order.items.length)){
           delete HB_OUTBOX[key]; dirty = true;
           toast('Đã bỏ 1 đơn trống kẹt trong máy này', true);
           return;
         }
-        if(Date.now() - e.since > 120000 && e.kind === 'save'){
+        if(Date.now() - e.since > 120000 && e.kind === 'save' && srvOrders[e.order.id] && (srvQty[e.order.id] || 0) > 0){
           delete HB_OUTBOX[key]; dirty = true;
           toast('Đơn ' + e.order.id + ' đã có trên hệ thống, app lấy bản hệ thống', true);
           return;
