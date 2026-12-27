@@ -2598,7 +2598,7 @@
         id: o.id, ban: o.table || '', channel: chanOf(o), customerId: o.customerId || '',
         total: withVAT(orderTotal(o)), costTotal: (o.items || []).reduce((s, it) => s + dishCost(it.mid) * it.qty, 0),
         note: o.note || '', createdAt: new Date(o.at || Date.now()).toISOString(),
-        items: (o.items || []).map(it => { const m = menuById(it.mid); return {menuId: it.mid, name: m ? m.name : it.mid, qty: it.qty, price: it.price != null ? it.price : (m ? m.price : 0), cost: Math.round(dishCost(it.mid)), note: it.note || '', st: it.st || 'cho', printedQty: it.printedQty || 0}; })
+        items: (() => { const by = {}; (o.items || []).forEach(it => { const m = menuById(it.mid); const row = {menuId: it.mid, name: m ? m.name : it.mid, qty: it.qty, price: it.price != null ? it.price : (m ? m.price : 0), cost: Math.round(dishCost(it.mid)), note: it.note || '', st: it.st || 'cho', printedQty: it.printedQty || 0}; const ex = by[it.mid]; if(ex){ ex.qty += row.qty; ex.printedQty = Math.max(ex.printedQty, row.printedQty); if(ST_RANK[row.st] > ST_RANK[ex.st]) ex.st = row.st; if(row.note && ex.note.indexOf(row.note) < 0) ex.note = ex.note ? ex.note + '; ' + row.note : row.note; } else by[it.mid] = row; }); return Object.keys(by).map(k => by[k]); })()
       };
     }
     /* HỘP THƯ GỬI LẠI (fix 26/12 — đơn order trên điện thoại chỉ hiện ở máy đó):
@@ -2607,7 +2607,7 @@
        mỗi lượt poll đối chiếu Sheet, chưa thấy đơn (hoặc thiếu món/chưa thanh toán) thì
        TỰ GỬI LẠI sau 8 giây, lặp tới khi Sheet xác nhận. Hộp thư lưu localStorage nên
        tải lại trang giữa chừng vẫn gửi tiếp. saveorder/payorder phía Sheet đều idempotent. */
-    const HB_BUILD = '20261227-2035';
+    const HB_BUILD = '20261227-2050';
     let HB_OUTBOX = {};
     try { HB_OUTBOX = JSON.parse(localStorage.getItem('haibeo_outbox') || '{}') || {}; } catch(e){ HB_OUTBOX = {}; }
     function hbOutboxSave(){ try { localStorage.setItem('haibeo_outbox', JSON.stringify(HB_OUTBOX)); } catch(e){} }
@@ -2658,6 +2658,11 @@
         }
         if(confirmed){ delete HB_OUTBOX[key]; dirty = true; return; }
         e.tries = (e.tries || 0);
+        if(Date.now() - e.since > 180000 && e.kind === 'pay'){
+          delete HB_OUTBOX[key]; dirty = true;
+          toast('Thanh toán chờ quá lâu, app lấy trạng thái từ hệ thống', true);
+          return;
+        }
         if(Date.now() - e.since > 120000 && e.kind === 'save' && srvOrders[e.order.id]){
           delete HB_OUTBOX[key]; dirty = true;
           toast('Đơn ' + e.order.id + ' đã có trên hệ thống, app lấy bản hệ thống', true);
@@ -2829,7 +2834,7 @@
     function hbMergeRemote(data){
       let changed = false;
       const detailsByOrder = {};
-      (data.details || []).forEach(d => { (detailsByOrder[d.MaDon] = detailsByOrder[d.MaDon] || []).push(d); });
+      (data.details || []).forEach(d => { const arr = (detailsByOrder[d.MaDon] = detailsByOrder[d.MaDon] || []); const ex = arr.find(x => x.MaMon === d.MaMon); if(ex){ ex.SoLuong = (Number(ex.SoLuong) || 0) + (Number(d.SoLuong) || 0); ex.DaIn = Math.max(Number(ex.DaIn) || 0, Number(d.DaIn) || 0); } else arr.push(Object.assign({}, d)); });
       (data.orders || []).forEach(row => {
         const id = row.MaDon; if(!id) return;
         const serverPaid = row.TrangThai === 'thanhtoan';
