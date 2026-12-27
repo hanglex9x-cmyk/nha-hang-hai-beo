@@ -2607,7 +2607,7 @@
        mỗi lượt poll đối chiếu Sheet, chưa thấy đơn (hoặc thiếu món/chưa thanh toán) thì
        TỰ GỬI LẠI sau 8 giây, lặp tới khi Sheet xác nhận. Hộp thư lưu localStorage nên
        tải lại trang giữa chừng vẫn gửi tiếp. saveorder/payorder phía Sheet đều idempotent. */
-    const HB_BUILD = '20261227-2050';
+    const HB_BUILD = '20261227-2125';
     let HB_OUTBOX = {};
     try { HB_OUTBOX = JSON.parse(localStorage.getItem('haibeo_outbox') || '{}') || {}; } catch(e){ HB_OUTBOX = {}; }
     function hbOutboxSave(){ try { localStorage.setItem('haibeo_outbox', JSON.stringify(HB_OUTBOX)); } catch(e){} }
@@ -2663,7 +2663,12 @@
           toast('Thanh toán chờ quá lâu, app lấy trạng thái từ hệ thống', true);
           return;
         }
-        if(Date.now() - e.since > 120000 && e.kind === 'save' && srvOrders[e.order.id]){
+        if(e.kind === 'save' && (!e.order.items || !e.order.items.length)){
+          delete HB_OUTBOX[key]; dirty = true;
+          toast('Đã bỏ 1 đơn trống kẹt trong máy này', true);
+          return;
+        }
+        if(Date.now() - e.since > 120000 && e.kind === 'save'){
           delete HB_OUTBOX[key]; dirty = true;
           toast('Đơn ' + e.order.id + ' đã có trên hệ thống, app lấy bản hệ thống', true);
           return;
