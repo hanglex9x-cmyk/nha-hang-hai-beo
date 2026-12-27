@@ -990,7 +990,12 @@
       window.scrollTo({top:0});
     }
     function renderView(){
-      ({tongquan: rOverview, ban: rTables, bep: rKitchen, don: rOrders, thucdon: rMenuAdmin, qr: rQR, thietlap: rTableSetup, quan: rShopSetup, baocao: rReport, kho: rKho, khach: rKhach, soquy: rSoQuy, nhanvien: rNhanVien})[curView]();
+      try {
+        ({tongquan: rOverview, ban: rTables, bep: rKitchen, don: rOrders, thucdon: rMenuAdmin, qr: rQR, thietlap: rTableSetup, quan: rShopSetup, baocao: rReport, kho: rKho, khach: rKhach, soquy: rSoQuy, nhanvien: rNhanVien})[curView]();
+      } catch(err){
+        const el = $('#view-' + curView);
+        if(el) el.innerHTML = '<div class="card" style="padding:18px">Màn hình này gặp lỗi hiển thị. Bấm tải lại trang, nếu vẫn lỗi chụp màn hình gửi hỗ trợ.</div>';
+      }
     }
     function renderAll(){ renderNav(); renderView(); renderBell(); }
     function renderBell(){
@@ -2602,7 +2607,7 @@
        mỗi lượt poll đối chiếu Sheet, chưa thấy đơn (hoặc thiếu món/chưa thanh toán) thì
        TỰ GỬI LẠI sau 8 giây, lặp tới khi Sheet xác nhận. Hộp thư lưu localStorage nên
        tải lại trang giữa chừng vẫn gửi tiếp. saveorder/payorder phía Sheet đều idempotent. */
-    const HB_BUILD = '20261227-1940';
+    const HB_BUILD = '20261227-2035';
     let HB_OUTBOX = {};
     try { HB_OUTBOX = JSON.parse(localStorage.getItem('haibeo_outbox') || '{}') || {}; } catch(e){ HB_OUTBOX = {}; }
     function hbOutboxSave(){ try { localStorage.setItem('haibeo_outbox', JSON.stringify(HB_OUTBOX)); } catch(e){} }
@@ -2652,8 +2657,14 @@
           confirmed = (e.payload.orders || []).every(id => srvOrders[id] && srvOrders[id].TrangThai === 'thanhtoan');
         }
         if(confirmed){ delete HB_OUTBOX[key]; dirty = true; return; }
+        e.tries = (e.tries || 0);
+        if(Date.now() - e.since > 120000 && e.kind === 'save' && srvOrders[e.order.id]){
+          delete HB_OUTBOX[key]; dirty = true;
+          toast('Đơn ' + e.order.id + ' đã có trên hệ thống, app lấy bản hệ thống', true);
+          return;
+        }
         if(Date.now() - e.lastTry >= 15000){
-          e.lastTry = Date.now(); dirty = true;
+          e.lastTry = Date.now(); e.tries = (e.tries || 0) + 1; dirty = true;
           if(e.kind === 'save') hbSendRaw('saveorder', {order: e.order});
           else {
             // Đơn chưa lên Sheet thì thanh toán gửi trước cũng bị Sheet bỏ qua → đẩy đơn lên trước
