@@ -956,6 +956,8 @@
         if(v.k === 'kho' && typeof HB !== 'undefined' && HB.ings.filter(i => i.stock <= i.min).length) cnt = '<span class="cnt">' + HB.ings.filter(i => i.stock <= i.min).length + '</span>';
         return '<button class="nav-btn' + (curView === v.k ? ' active' : '') + '" data-go="' + v.k + '">' + IC[v.ic] + v.label + cnt + '</button>';
       }).join('');
+      if(renderNav._sig === html + '|' + curView) return;
+      renderNav._sig = html + '|' + curView;
       $('#sideNav').innerHTML = html;
       const bnKeys = ['tongquan','ban','bep','don','thucdon'].filter(k => (typeof canView !== 'function' || canView(k)));
       $('#bottomNav').innerHTML = bnKeys.map(k => {
@@ -2599,7 +2601,7 @@
        mỗi lượt poll đối chiếu Sheet, chưa thấy đơn (hoặc thiếu món/chưa thanh toán) thì
        TỰ GỬI LẠI sau 8 giây, lặp tới khi Sheet xác nhận. Hộp thư lưu localStorage nên
        tải lại trang giữa chừng vẫn gửi tiếp. saveorder/payorder phía Sheet đều idempotent. */
-    const HB_BUILD = '20261226-2105';
+    const HB_BUILD = '20261227-1935';
     let HB_OUTBOX = {};
     try { HB_OUTBOX = JSON.parse(localStorage.getItem('haibeo_outbox') || '{}') || {}; } catch(e){ HB_OUTBOX = {}; }
     function hbOutboxSave(){ try { localStorage.setItem('haibeo_outbox', JSON.stringify(HB_OUTBOX)); } catch(e){} }
@@ -2649,7 +2651,7 @@
           confirmed = (e.payload.orders || []).every(id => srvOrders[id] && srvOrders[id].TrangThai === 'thanhtoan');
         }
         if(confirmed){ delete HB_OUTBOX[key]; dirty = true; return; }
-        if(Date.now() - e.lastTry >= 8000){
+        if(Date.now() - e.lastTry >= 15000){
           e.lastTry = Date.now(); dirty = true;
           if(e.kind === 'save') hbSendRaw('saveorder', {order: e.order});
           else {
@@ -2808,7 +2810,9 @@
     function hbApiGet(action, params){
       const qs = Object.assign({action: action}, params || {});
       const url = SHOP.apiUrl + (SHOP.apiUrl.indexOf('?') >= 0 ? '&' : '?') + Object.keys(qs).map(k => encodeURIComponent(k) + '=' + encodeURIComponent(qs[k])).join('&');
-      return fetch(url, {method: 'GET'}).then(r => r.json());
+      const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      const timer = ctl ? setTimeout(() => ctl.abort(), 12000) : null;
+      return fetch(url, ctl ? {method: 'GET', signal: ctl.signal} : {method: 'GET'}).then(r => r.json()).then(j => { if(timer) clearTimeout(timer); return j; }, e => { if(timer) clearTimeout(timer); throw e; });
     }
     function hbMergeRemote(data){
       let changed = false;
@@ -2889,7 +2893,7 @@
       hbPollBusy = true;
       hbApiGet('poll', {since: HB_POLL_SINCE}).then(r => { if(r && r.ok){ hbOutboxCheck(r); hbMergeRemote(r); hbSyncUI('ok'); } else hbSyncUI('err'); }).catch(() => hbSyncUI('err')).then(() => { hbPollBusy = false; });
     }
-    setInterval(hbPoll, 3000);
+    setInterval(hbPoll, 5000);
     setTimeout(hbPoll, 1500);
     document.addEventListener('visibilitychange', () => { if(!document.hidden) hbPoll(); });
     hbOutboxRestore();
