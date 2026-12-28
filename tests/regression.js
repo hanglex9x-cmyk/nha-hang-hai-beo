@@ -22,7 +22,7 @@ async function boot(opt = {}){
         const a = /action=(\w+)/.exec(url)[1]; gets.push(a);
         const j = a === 'poll' ? {ok: true, orders: srv.orders, details: srv.details, calls: srv.calls, serverTime: Date.now()}
           : a === 'config' ? {ok: true, config: srv.config} : {ok: true, data: {staff: srv.staff, orders: srv.all}};
-        return Promise.resolve({json: () => Promise.resolve(JSON.parse(JSON.stringify(j)))});
+        return Promise.resolve({json: () => wait(a === 'getdata' ? opt.slowStaff || 0 : 0).then(() => JSON.parse(JSON.stringify(j)))});
       };
     }});
   const w = dom.window, ev = s => w.eval(s);
@@ -232,6 +232,11 @@ const add = (a, tid, mid, n) => { a.ev('staffAddItems')(tid); for(let i = 0; i <
     a.srv.staff = [{Ma: 'NV09', HoTen: 'Khác', VaiTro: 'Order', SDT: '0908', PIN: '1111'}];
     await a.ev('hbPullStaff')(); eq(a.ev('CUR_USER'), null);
   });
+  await test('Máy mới đăng nhập khi danh sách nhân viên còn đang tải: chờ rồi vào, không báo sai PIN', async a => {
+    a.$('#gatePhone').value = '0909999999'; a.$('#gatePin').value = '4321'; a.click('#gateGo'); await wait(20);
+    ok(!/Sai/.test(a.$('#gateErr').textContent), 'báo sai PIN oan'); await wait(400);
+    eq(a.ev('CUR_USER && CUR_USER.id'), 'NV08'); eq(a.gets.filter(x => x === 'getdata').length, 1);
+  }, {noLogin: true, slowStaff: 250});
   await test('Dữ liệu lạ từ Sheet không chèn được mã vào màn hình', a => {
     a.srv.orders = [Object.assign(row('DH1', 'B01<img src=x>'), {Kenh: '<img src=x>'})]; a.srv.details = [det('DH1', 'M45', 1)];
     a.srv.calls = [{id: 'C1', table: 'B01', at: Date.now(), kind: '<img id=bad src=x>'}]; a.merge();
