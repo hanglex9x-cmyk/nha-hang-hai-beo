@@ -314,6 +314,13 @@ const add = (a, tid, mid, n) => { a.ev('staffAddItems')(tid); for(let i = 0; i <
     a.srv.orders = []; a.srv.details = []; add(a, 'B02', 'M45', 1); await poll(); await poll(); eq(a.ev('tableDue("B01")'), 0); ok(a.ev('tableDue("B02")') > 0);
   });
 
+  await test('Điện thoại để chế độ tối app vẫn nền sáng; ô bàn ghi rõ Trống, Có khách, Chờ thu', a => {
+    ok(!/prefers-color-scheme/.test(HTML) && /content="only light"/.test(HTML), 'còn đổi theo chế độ tối');
+    a.srv.orders = [row('DH1', 'B01'), row('DH2', 'B17')]; a.srv.details = [det('DH1', 'M45', 1), det('DH2', 'M45', 1, 'xong')]; a.merge();
+    a.ev('go')('tongquan'); eq(['B01', 'B17', 'B02'].map(t => a.$('[data-ovt="' + t + '"] span').textContent), ['Có khách', 'Chờ thu', 'Trống']);
+    a.ev('go')('ban'); eq(['B01', 'B17', 'B02'].map(t => a.$('[data-table="' + t + '"] .chip').textContent), ['Chờ bếp', 'Chờ thanh toán', 'Trống']);
+  });
+
   /* --- BÀN VÀ MÓN QUÁN TỰ SỬA (lỗi 28/12: thêm xong vài phút tự mất) --- */
   const store = a => Object.fromEntries(Object.entries(a.w.localStorage));
   const addDish = (a, n, p) => { a.ev('dishForm')(null); a.$('#fName').value = n; a.$('#fPrice').value = p; a.click('#fSave'); };

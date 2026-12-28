@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="only light" />
     <link rel="icon" href="data:," />
     <title>NHÀ HÀNG HẢI BÉO — Quản lý nhà hàng · Order QR</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -12,6 +12,8 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <style>
       :root{
+        /* Luôn nền sáng: điện thoại để chế độ tối thì ô bàn đen hết, không phân biệt được trạng thái (khách báo 28/12). */
+        color-scheme:only light;
         /* Cam = nút bấm và bàn đang có khách. Xanh lá lốt = khung điều hướng. Nền xám trung tính để chữ dễ đọc. */
         --bg:#F3F5F2; --surface:#FFFFFF; --surface2:#EAEEE9; --ink:#16211C; --muted:#56645D;
         --line:#D9E0D8; --brand:#D4480F; --brand-deep:#A53607; --brand-soft:#FDEBE1;
@@ -20,16 +22,6 @@
         --side:#14342A; --side-ink:#DDE9E2; --side-muted:#93ADA1; --side-line:#28493D;
         --shadow:0 14px 34px rgba(16,34,27,.16); --shadow-sm:none;
         --r-lg:12px; --r-md:10px; --r-sm:8px;
-      }
-      @media (prefers-color-scheme: dark){
-        :root{
-          --bg:#121715; --surface:#1B2220; --surface2:#27302C; --ink:#EDF2EF; --muted:#A3B1AA;
-          --line:#33403A; --brand:#D9551C; --brand-deep:#FF9A66; --brand-soft:#3B2316;
-          --green:#4FC488; --green-soft:#17352A; --amber:#EBB24A; --amber-soft:#3A2E14;
-          --red:#F07B78; --red-soft:#3D2020; --blue:#74B0EE; --blue-soft:#1A2C42;
-          --side:#0D1F19; --side-line:#203A30;
-          --shadow:0 10px 30px rgba(0,0,0,.45); --shadow-sm:none;
-        }
       }
       *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
       html,body{height:100%; overflow-x:clip; max-width:100vw}
@@ -134,11 +126,12 @@
       .ov-col{display:grid; gap:12px; align-content:start; min-width:0}
       .ov-zone{padding:4px 16px 14px}
       .ov-zone h3{font-size:13px; font-weight:600; color:var(--muted); margin:0 0 7px}
-      .ov-tables{display:grid; grid-template-columns:repeat(auto-fill,minmax(66px,1fr)); gap:7px}
-      .ov-t{border:1px solid var(--line); border-radius:9px; padding:8px 8px 7px; text-align:left; min-height:56px; color:var(--muted)}
+      .ov-tables{display:grid; grid-template-columns:repeat(auto-fill,minmax(76px,1fr)); gap:7px}
+      .ov-t{border:1px solid var(--line); border-radius:9px; padding:8px 8px 7px; text-align:left; min-height:62px; background:var(--green-soft); color:var(--green)}
       .ov-t:hover{border-color:var(--ink)}
       .ov-t b{display:block; font-size:16px; line-height:1.2}
-      .ov-t span{font-size:11.5px; font-weight:600; white-space:nowrap}
+      .ov-t span{display:block; font-size:12px; font-weight:700; white-space:nowrap}
+      .ov-t small{display:block; font-size:11px; font-weight:600; white-space:nowrap}
       .ov-t.busy{background:var(--brand); border-color:var(--brand); color:#fff}
       .ov-t.waitpay{background:var(--blue); border-color:var(--blue); color:var(--surface)}
       .ov-t.call{box-shadow:0 0 0 3px var(--surface),0 0 0 6px var(--red)}
@@ -175,7 +168,10 @@
       .table-card .tno .chip,.table-card .amt small,.table-card .call-flag{white-space:nowrap}
       .table-card .amt small{font-size:12.5px; font-weight:600; color:var(--muted)}
       .table-card.call{border:2px solid var(--red); padding:10px 12px}
-      .table-card.free .tno{color:var(--muted)}
+      .table-card.free{background:var(--green-soft)}
+      .table-card.busy .tno .chip{background:var(--brand); color:#fff}
+      .table-card.waitpay .tno .chip{background:var(--blue); color:#fff}
+      .table-card.free .tno .chip{background:var(--surface); color:var(--green)}
       .table-card.busy{border:2px solid var(--brand); padding:10px 12px; background:var(--brand-soft)}
       .table-card.waitpay{border:2px solid var(--blue); padding:10px 12px; background:var(--blue-soft)}
       .table-card .call-flag{position:static; background:var(--red); color:var(--surface); font-size:12px; font-weight:700; padding:4px 9px; border-radius:99px}
@@ -318,7 +314,6 @@
       .pay-methods button{border:1.5px solid var(--line); background:var(--surface); border-radius:12px; padding:12px 6px; font-weight:700; font-size:13.5px; display:flex; flex-direction:column; align-items:center; gap:6px}
       .pay-methods button.active{border-color:var(--brand); background:var(--brand-soft); color:var(--brand-deep)}
       .receipt{background:#fff; color:#241A12; border-radius:14px; padding:20px; font-size:13.5px; box-shadow:var(--shadow)}
-      @media (prefers-color-scheme: dark){ .receipt{background:#FFFDF8} }
       .receipt .rc-head{text-align:center; border-bottom:1px dashed #CBB79E; padding-bottom:12px; margin-bottom:10px}
       .receipt .rc-head b{font-family:"Playfair Display",serif; font-size:19px}
 
@@ -1259,7 +1254,7 @@
         '</div>' +
         '<div class="grid-2">' +
           '<div class="ov-col"><div class="panel"><div class="panel-h"><h2>Bàn trong quán</h2>' + TABLE_LEGEND + '</div>' +
-            zones.map(z => '<div class="ov-zone"><h3>' + esc(z) + '</h3><div class="ov-tables">' + TABLES.filter(t => t.zone === z).map(t => { const st = tableState(t); return '<button class="ov-t ' + st.k + (callOf(t) ? ' call' : '') + '" data-ovt="' + t.id + '" aria-label="' + esc(t.name + ', ' + st.label) + '"><b>' + esc(tableNo(t)) + '</b><span>' + (st.k === 'free' ? t.seats + ' chỗ' : waitText(tableWait(t))) + '</span></button>'; }).join('') + '</div></div>').join('') + '</div>' +
+            zones.map(z => '<div class="ov-zone"><h3>' + esc(z) + '</h3><div class="ov-tables">' + TABLES.filter(t => t.zone === z).map(t => { const st = tableState(t); return '<button class="ov-t ' + st.k + (callOf(t) ? ' call' : '') + '" data-ovt="' + t.id + '" aria-label="' + esc(t.name + ', ' + st.label) + '"><b>' + esc(tableNo(t)) + '</b><span>' + {free: 'Trống', busy: 'Có khách', waitpay: 'Chờ thu'}[st.k] + '</span><small>' + (st.k === 'free' ? t.seats + ' chỗ' : waitText(tableWait(t))) + '</small></button>'; }).join('') + '</div></div>').join('') + '</div>' +
           (FEED.length ? '<div class="panel"><div class="panel-h"><h2>Vừa diễn ra</h2></div>' + FEED.slice(0, 6).map(f => '<div class="feed-item"><div class="feed-ic chip ' + f.cls + '">' + IC[f.ic] + '</div><div><div class="t">' + esc(f.t) + '</div><div class="s">' + esc(f.s) + '</div></div><time>' + agoText(f.at) + '</time></div>').join('') + '</div>' : '') + '</div>' +
           '<div class="ov-col"><div class="panel' + (todo.length ? ' ov-todo' : '') + '"><div class="panel-h"><h2>Cần xử lý</h2>' + (todo.length ? '<span class="chip red">' + todo.length + '</span>' : '') + '</div>' +
             (todo.length ? todo.map(x => '<button class="todo" data-todo="' + esc(x[4]) + '"><span class="dot ' + x[0] + '"></span><span><b>' + esc(x[1]) + '</b><small>' + esc(x[2]) + '</small></span><span class="act">' + x[3] + '</span></button>').join('') : '<p class="quiet">Không có bàn nào gọi, chờ thu tiền hay trễ món.</p>') + '</div>' +
@@ -1271,7 +1266,7 @@
     }
 
     /* ================== SƠ ĐỒ BÀN ================== */
-    const TABLE_LEGEND = '<div class="legend"><span><i style="border:1px solid var(--muted)"></i>Trống</span><span><i style="background:var(--brand)"></i>Có khách</span><span><i style="background:var(--blue)"></i>Chờ thanh toán</span></div>';
+    const TABLE_LEGEND = '<div class="legend"><span><i style="background:var(--green-soft);border:1px solid var(--green)"></i>Trống</span><span><i style="background:var(--brand)"></i>Có khách</span><span><i style="background:var(--blue)"></i>Chờ thanh toán</span></div>';
     let tableFilter = 'all';
     function rTables(){
       const zones = [...new Set(TABLES.map(t => t.zone))];
@@ -1286,8 +1281,8 @@
           const due = tableDue(t.id);
           const call = CALLS.find(c => c.table === t.id);
           return '<button class="table-card ' + st.k + (call ? ' call' : '') + '" data-table="' + t.id + '" aria-label="' + esc(t.name || t.id) + '">' +
-            '<div class="tno">' + esc(tableNo(t)) + (call ? '<span class="call-flag">' + esc(call.kind) + '</span>' : st.k === 'free' ? '' : '<span class="chip ' + st.chip + '">' + st.label + '</span>') + '</div>' +
-            (due ? '<div class="amt">' + fmt(withVAT(due)) + '<small>' + waitText(tableWait(t)) + '</small></div>' : '<div class="meta">' + t.seats + ' chỗ, trống</div>') + '</button>';
+            '<div class="tno">' + esc(tableNo(t)) + (call ? '<span class="call-flag">' + esc(call.kind) + '</span>' : '<span class="chip ' + st.chip + '">' + st.label + '</span>') + '</div>' +
+            (due ? '<div class="amt">' + fmt(withVAT(due)) + '<small>' + waitText(tableWait(t)) + '</small></div>' : '<div class="meta">' + t.seats + ' chỗ</div>') + '</button>';
         }).join('') + '</div>';
       });
       $('#view-ban').innerHTML = html || '<div class="panel" style="padding:30px;text-align:center;color:var(--muted)">Không có bàn nào ở trạng thái này.</div>';
@@ -2915,7 +2910,7 @@
        mỗi lượt poll đối chiếu Sheet, chưa thấy đơn (hoặc thiếu món/chưa thanh toán) thì
        TỰ GỬI LẠI sau 8 giây, lặp tới khi Sheet xác nhận. Hộp thư lưu localStorage nên
        tải lại trang giữa chừng vẫn gửi tiếp. saveorder/payorder phía Sheet đều idempotent. */
-    const HB_BUILD = '20261228-1930';
+    const HB_BUILD = '20261228-2030';
     let HB_OUTBOX = {};
     try { HB_OUTBOX = JSON.parse(localStorage.getItem('haibeo_outbox') || '{}') || {}; } catch(e){ HB_OUTBOX = {}; }
     function hbOutboxSave(){ try { localStorage.setItem('haibeo_outbox', JSON.stringify(HB_OUTBOX)); } catch(e){ hbStoreWarn(); } }
