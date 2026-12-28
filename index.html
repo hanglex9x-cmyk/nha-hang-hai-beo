@@ -836,8 +836,53 @@
     const billNet = b => b.total - (b.discountAmt || 0) - (b.ptsDiscount || 0);
     let hbStoreWarned = false;
     function hbStoreWarn(){ if(hbStoreWarned || typeof toast !== 'function') return; hbStoreWarned = true; toast('Bộ nhớ trình duyệt máy này đã đầy, dữ liệu mới có thể mất khi tải lại trang. Báo Quản lý kiểm tra.', true); }
-    const BASE_REVENUE = 0; // reset 23/12/2026: doanh thu tính từ hóa đơn thật
-    const HOUR_REV = [['9h',0],['10h',0],['11h',0],['12h',0],['13h',0],['14h',0],['15h',0],['16h',0],['17h',0],['18h',0]]; // nghìn đồng
+    /* DOANH THU: gốc là các đơn đã thu trên Google Sheet (mọi máy gộp lại), cộng hóa đơn máy này vừa thu
+       mà Sheet chưa kịp ghi. Không có số mẫu. HB_SALES: mã đơn -> {id, table, src, at, total, method, items}. */
+    let HB_SALES = {}, HB_SALES_OK = false;
+    const BIZ_SHIFT = 5 * 3600000; // ngày bán tính từ 05:00
+    const bizDate = at => new Date(at - BIZ_SHIFT);
+    const bizKey = at => { const d = bizDate(at); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
+    function salesPut(orders, details, full){
+      const byId = {}; (details || []).forEach(d => { (byId[d.MaDon] = byId[d.MaDon] || []).push({mid: d.MaMon, name: d.TenMon || '', qty: Number(d.SoLuong) || 0, price: Number(d.DonGia) || 0}); });
+      const next = full ? {} : HB_SALES; let changed = !!full;
+      (orders || []).forEach(o => {
+        const at = Date.parse(o.ThoiGian); if(o.TrangThai !== 'thanhtoan' || !at) return;
+        const total = (Number(o.TongTien) || 0) - (Number(o.GiamDiem) || 0), old = next[o.MaDon];
+        if(!old || old.total !== total) changed = true;
+        next[o.MaDon] = {id: String(o.MaDon), table: String(o.Ban || ''), src: o.Kenh || 'Tại quán', at, total, method: o.HinhThucTT || 'Tiền mặt', items: byId[o.MaDon] || (old ? old.items : [])};
+      });
+      HB_SALES = next;
+      if(full) HB_SALES_OK = true;
+      if(changed) salesSyncSold();
+      return changed;
+    }
+    /* Toàn bộ đơn đã thu, cũ trước mới sau. Hóa đơn của máy này chỉ cộng khi Sheet chưa có đơn nào của nó. */
+    function salesAll(){
+      const wait = BILLS.filter(b => b.orders && b.orders.length && !b.orders.some(id => HB_SALES[id]))
+        .map(b => ({id: b.orders[0], table: b.table, src: b.chan || 'Tại quán', at: b.at, total: billNet(b), method: b.method, items: b.sold || []}));
+      return Object.values(HB_SALES).concat(wait).sort((a, b) => a.at - b.at);
+    }
+    const salesSum = list => list.reduce((t, x) => t + x.total, 0);
+    const salesToday = () => { const k = bizKey(Date.now()); return salesAll().filter(x => bizKey(x.at) === k); };
+    const salesMonth = (y, m) => salesAll().filter(x => { const d = bizDate(x.at); return d.getFullYear() === y && d.getMonth() === m; });
+    /* Món đã bán, xếp theo tiền (chưa VAT): [{mid, name, qty, rev}] */
+    function salesDishes(list){
+      const map = {};
+      list.forEach(x => x.items.forEach(i => { const e = map[i.mid] = map[i.mid] || {mid: i.mid, name: (menuById(i.mid) || {}).name || i.name || i.mid, qty: 0, rev: 0}; e.qty += i.qty; e.rev += i.qty * i.price; }));
+      return Object.values(map).sort((a, b) => b.rev - a.rev);
+    }
+    const salesByMethod = list => [...new Set(['Tiền mặt', 'Chuyển khoản', 'Thẻ', 'Ghi nợ'].concat(list.map(x => x.method)))].map(mt => { const l = list.filter(x => x.method === mt); return {mt, n: l.length, total: salesSum(l)}; });
+    function salesSyncSold(){ const q = {}; salesDishes(salesToday()).forEach(d => { q[d.mid] = d.qty; }); MENU.forEach(m => { m.sold = q[m.id] || 0; }); }
+    const salesNote = () => HB_SALES_OK ? 'Gộp mọi máy, theo đơn đã thu trên hệ thống' : 'Đang tải số liệu từ hệ thống…';
+    /* Có số mới thì vẽ lại màn đang xem, trừ khi người dùng đang chọn bộ lọc. */
+    function salesRedraw(){ if(CUR_USER && ['tongquan', 'baocao'].indexOf(curView) >= 0 && !/^(SELECT|INPUT)$/.test((document.activeElement || {}).tagName || '')) renderView(); }
+    /* [giờ, nghìn đồng] của hôm nay, tối thiểu từ 10h tới 22h, qua nửa đêm vẫn nối tiếp. */
+    function hourRev(){
+      const h = {}; salesToday().forEach(x => { const k = bizDate(x.at).getHours() + 5; h[k] = (h[k] || 0) + x.total; });
+      const ks = Object.keys(h).map(Number), out = [];
+      for(let k = Math.min(10, ...ks); k <= Math.max(22, ...ks); k++) out.push([(k % 24) + 'h', Math.round((h[k] || 0) / 1000)]);
+      return out;
+    }
     const FEED = [];
     const CALLS = []; // lời gọi nhân viên {table, at, kind}
 
@@ -1019,7 +1064,7 @@
     }
 
     /* ================== TỔNG QUAN ================== */
-    function todayRevenue(){ return BASE_REVENUE + BILLS.reduce((s,b) => s + b.total - (b.discountAmt || 0) - (b.ptsDiscount || 0), 0); }
+    function todayRevenue(){ return salesSum(salesToday()); }
     function rOverview(){
       const rev = todayRevenue();
       const busy = TABLES.filter(t => ordersOfTable(t.id).length).length;
@@ -1038,7 +1083,7 @@
           '<p>' + busy + '/' + TABLES.length + ' bàn đang có khách · ' + kitchenCount() + ' món đang chờ bếp' + (ORDERS.length ? ' · Đơn mới nhất cách đây ' + ago(ORDERS[ORDERS.length-1].at) : ' · Chưa có đơn nào') + '.</p>' +
         '</div></div>' +
         '<div class="cards">' +
-          '<div class="stat"><div class="lbl">' + IC.money + 'Doanh thu hôm nay</div><div class="val">' + fmtK(rev) + '</div><div class="delta">Tính từ hóa đơn thật trong ngày</div></div>' +
+          '<div class="stat"><div class="lbl">' + IC.money + 'Doanh thu hôm nay</div><div class="val">' + fmtK(rev) + '</div><div class="delta">' + salesNote() + '</div></div>' +
           '<div class="stat"><div class="lbl">' + IC.receipt + 'Đơn đang phục vụ</div><div class="val">' + activeOrders().length + ' đơn</div><div class="delta">từ ' + busy + ' bàn</div></div>' +
           '<div class="stat"><div class="lbl">' + IC.chef + 'Món chờ bếp</div><div class="val">' + kitchenCount() + ' món</div><div class="delta ' + (kitchenCount() > 8 ? 'down' : 'up') + '">' + (kitchenCount() > 8 ? 'Bếp đang tải cao' : 'Bếp xử lý ổn định') + '</div></div>' +
           '<div class="stat"><div class="lbl">' + IC.users + 'Bàn đang có khách</div><div class="val">' + busy + '/' + TABLES.length + '</div><div class="delta">' + TABLES.filter(t => !ordersOfTable(t.id).length).length + ' bàn trống sẵn sàng đón khách</div></div>' +
@@ -1416,10 +1461,11 @@
     }
     function finishPay(tid, os, sub, total){
       const discAmt = Math.round(total * payDiscPct / 100);
-      const bill = {id:newBillId(), table:tid, at:Date.now(), total, vatRate: payVatRate, discountPct: payDiscPct, discountAmt: discAmt, method:payMethod, chan: chanOf(os[0]), ptsDiscount: payDiscount || 0,
+      const bill = {id:newBillId(), table:tid, at:Date.now(), total, vatRate: payVatRate, discountPct: payDiscPct, discountAmt: discAmt, method:payMethod, chan: chanOf(os[0]), ptsDiscount: payDiscount || 0, orders: os.map(o => o.id),
+        sold: [].concat.apply([], os.map(o => o.items.map(i => ({mid: i.mid, qty: i.qty, price: i.price || (menuById(i.mid) || {}).price || 0})))),
         code: payCode || newOrderCode(), inAt: os.length ? Math.min.apply(null, os.map(o => o.at)) : Date.now(), outAt: Date.now(),
         by: CUR_USER ? CUR_USER.name : '', custName: payCustId && cusById(payCustId) ? cusById(payCustId).name : '', custTier: payCustId && cusById(payCustId) ? tierOf(cusById(payCustId)).label : ''};
-      BILLS.push(bill); billsSave();
+      BILLS.push(bill); billsSave(); salesSyncSold();
       /* Backend payOrder_ cần: orders = danh sách mã đơn của bàn, customerId, discount, payMethod
          (bill chỉ là bản in phía khách, id HD… không phải mã đơn). */
       hbApi('payorder', {bill, orders: os.map(o => o.id), customerId: payCustId || '', discount: payDiscount || 0, payMethod: payMethod, total: total - discAmt, vatRate: payVatRate});
@@ -1925,79 +1971,76 @@
     function periodSeg(){
       const d = new Date();
       const opts = [['day','Hôm nay'],['month','Tháng ' + (d.getMonth() + 1) + '/' + d.getFullYear()],['year','Năm ' + d.getFullYear()]];
-      return '<div class="toolbar"><div class="seg">' + opts.map(([k,l]) => '<button class="' + (reportPeriod === k ? 'active' : '') + '" data-rp="' + k + '">' + l + '</button>').join('') + '</div><span style="font-size:13px;color:var(--muted)">Mỗi hóa đơn vừa thu sẽ cộng ngay vào cả tháng và năm.</span></div>';
+      return '<div class="toolbar"><div class="seg">' + opts.map(([k,l]) => '<button class="' + (reportPeriod === k ? 'active' : '') + '" data-rp="' + k + '">' + l + '</button>').join('') + '</div><span style="font-size:13px;color:var(--muted)">Số liệu gộp từ mọi máy, tự cập nhật sau mỗi lần thu tiền. Ngày bán tính từ 5h sáng.</span></div>';
     }
     function bindPeriodSeg(){ $$('#view-baocao [data-rp]').forEach(b => b.addEventListener('click', () => { reportPeriod = b.dataset.rp; rReport(); })); }
+    function topDishRows(top){
+      if(!top.length) return '<div style="padding:14px 18px;color:var(--muted)">Chưa có món nào đã thu tiền trong kỳ này.</div>';
+      return top.map(d => '<div class="topdish"><img src="' + dishImgSrc(menuById(d.mid)) + '" alt="' + esc(d.name) + '"><div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px">' + esc(d.name) + '</b><span style="font-weight:800">' + fmt(d.rev) + '</span></div><div style="font-size:12.5px;color:var(--muted)">' + d.qty.toLocaleString('vi-VN') + ' phần · chưa VAT</div><div class="bar"><i style="width:' + Math.round(d.rev / (top[0].rev || 1) * 100) + '%"></i></div></div></div>').join('');
+    }
     function rReportDay(){
-      const billsTotal = BILLS.reduce((s,b) => s + b.total, 0);
-      const rev = todayRevenue();
-      const nBills = BILLS.length;
-      const maxH = Math.max(1, ...HOUR_REV.map(h => h[1]));
-      const W = 640, H = 190, bw = W / HOUR_REV.length;
-      const bars = HOUR_REV.map((h, i) => {
+      const sales = salesToday();
+      const rev = salesSum(sales);
+      const nBills = sales.length;
+      const hours = hourRev();
+      const maxH = Math.max(1, ...hours.map(h => h[1]));
+      const W = 640, H = 190, bw = W / hours.length;
+      const bars = hours.map((h, i) => {
         const bh = Math.round(h[1] / maxH * 130);
-        return '<rect x="' + (i * bw + 9) + '" y="' + (155 - bh) + '" width="' + (bw - 18) + '" height="' + bh + '" rx="5" fill="' + (h[1] === maxH ? 'var(--brand)' : 'var(--brand-soft)') + '" stroke="var(--brand)" stroke-width="1"/>' +
-          '<text x="' + (i * bw + bw / 2) + '" y="' + (155 - bh - 7) + '" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--ink)">' + h[1].toLocaleString('vi-VN') + '</text>' +
+        return '<rect x="' + (i * bw + 5) + '" y="' + (155 - bh) + '" width="' + (bw - 10) + '" height="' + bh + '" rx="5" fill="' + (h[1] === maxH ? 'var(--brand)' : 'var(--brand-soft)') + '" stroke="var(--brand)" stroke-width="1"/>' +
+          '<text x="' + (i * bw + bw / 2) + '" y="' + (155 - bh - 7) + '" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--ink)">' + (h[1] ? h[1].toLocaleString('vi-VN') : '') + '</text>' +
           '<text x="' + (i * bw + bw / 2) + '" y="176" text-anchor="middle" font-size="11.5" fill="var(--muted)">' + h[0] + '</text>';
       }).join('');
-      const top = [...MENU].sort((a,b) => b.sold * b.price - a.sold * a.price).slice(0,5);
-      const byChan = HB_CHANNELS.map(c => { const bs = BILLS.filter(b => (b.chan || 'Tại quán') === c); return {c, n: bs.length, total: bs.reduce((s,b) => s + billNet(b), 0)}; }).filter(x => x.n > 0);
-      const byMethod = ['Tiền mặt','Chuyển khoản','Thẻ','Ghi nợ'].map(mt => { const bs = BILLS.filter(b => b.method === mt); return {mt, n: bs.length, total: bs.reduce((s,b) => s + billNet(b), 0)}; });
+      const top = salesDishes(sales).slice(0, 5);
+      const byChan = HB_CHANNELS.map(c => { const l = sales.filter(x => chanOf(x) === c); return {c, n: l.length, total: salesSum(l)}; }).filter(x => x.n > 0);
+      const byMethod = salesByMethod(sales);
       $('#view-baocao').innerHTML =
         periodSeg() +
         aiInsightsHTML() +
         '<div class="cards">' +
-          '<div class="stat"><div class="lbl">' + IC.money + 'Doanh thu hôm nay</div><div class="val">' + fmt(rev) + '</div><div class="delta">Tính từ hóa đơn thật trong ngày</div></div>' +
-          '<div class="stat"><div class="lbl">' + IC.receipt + 'Hóa đơn đã thu</div><div class="val">' + nBills + '</div><div class="delta">gồm cả đơn tại quầy và QR</div></div>' +
-          '<div class="stat"><div class="lbl">' + IC.chart + 'Trung bình / hóa đơn</div><div class="val">' + fmt(nBills ? Math.round(rev / nBills) : 0) + '</div><div class="delta">hóa đơn thu trên máy này</div></div>' +
-          '<div class="stat"><div class="lbl">' + IC.fire + 'Phần ăn đã bán</div><div class="val">' + MENU.reduce((s,m) => s + m.sold, 0) + '</div><div class="delta">trên ' + MENU.length + ' món trong thực đơn</div></div>' +
+          '<div class="stat"><div class="lbl">' + IC.money + 'Doanh thu hôm nay</div><div class="val">' + fmt(rev) + '</div><div class="delta">' + salesNote() + '</div></div>' +
+          '<div class="stat"><div class="lbl">' + IC.receipt + 'Đơn đã thu</div><div class="val">' + nBills + '</div><div class="delta">gồm cả đơn tại quầy và QR</div></div>' +
+          '<div class="stat"><div class="lbl">' + IC.chart + 'Trung bình / đơn</div><div class="val">' + fmt(nBills ? Math.round(rev / nBills) : 0) + '</div><div class="delta">bàn gọi thêm tính là đơn riêng</div></div>' +
+          '<div class="stat"><div class="lbl">' + IC.fire + 'Phần ăn đã bán</div><div class="val">' + salesDishes(sales).reduce((t, d) => t + d.qty, 0) + '</div><div class="delta">trên ' + MENU.length + ' món trong thực đơn</div></div>' +
         '</div>' +
         '<div class="grid-2" style="margin-top:16px">' +
           '<div class="panel"><div class="panel-h"><h2>Doanh thu theo giờ</h2><span class="sub">· nghìn đồng</span></div><div class="chart-wrap"><svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Biểu đồ doanh thu theo giờ">' + bars + '<line x1="0" y1="155" x2="' + W + '" y2="155" stroke="var(--line)"/></svg></div>' +
-            '<div class="pay-split">' + byMethod.map(p => '<div class="ps"><span style="font-size:12.5px;color:var(--muted);font-weight:600">' + p.mt + ' · ' + p.n + ' đơn</span><b>' + fmt(p.total) + '</b></div>').join('') + '</div></div>' +
+            '<div class="pay-split">' + byMethod.map(p => '<div class="ps"><span style="font-size:12.5px;color:var(--muted);font-weight:600">' + esc(p.mt) + ' · ' + p.n + ' đơn</span><b>' + fmt(p.total) + '</b></div>').join('') + '</div></div>' +
           '<div class="panel"><div class="panel-h"><h2>Món đóng góp doanh thu cao nhất</h2></div>' +
-            top.map(m => '<div class="topdish"><img src="' + dishImgSrc(m) + '" alt="' + esc(m.name) + '"><div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px">' + esc(m.name) + '</b><span style="font-weight:800">' + fmt(m.sold * m.price) + '</span></div><div style="font-size:12.5px;color:var(--muted)">' + m.sold + ' phần × ' + fmt(m.price) + '</div><div class="bar"><i style="width:' + Math.round(m.sold * m.price / (top[0].sold * top[0].price) * 100) + '%"></i></div></div></div>').join('') +
+            topDishRows(top) +
           '</div>' +
         '</div>' +
         '<div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Chi tiết đơn đã thanh toán</h2><button class="btn btn-ghost btn-sm" id="repCsv" style="margin-left:auto">' + IC.download.replace('<svg', '<svg width="15" height="15"') + ' Xuất CSV</button></div>' +
           '<div style="display:flex;gap:9px;flex-wrap:wrap;padding:0 18px 6px">' +
             '<div class="field" style="min-width:150px"><label>Lọc theo bàn</label><select id="repTable"><option value="all">Tất cả bàn</option>' + TABLES.map(t => '<option value="' + t.id + '"' + (repTable === t.id ? ' selected' : '') + '>' + t.name + '</option>').join('') + '</select></div>' +
-            '<div class="field" style="min-width:160px"><label>Lọc theo nhân viên</label><select id="repStaff"><option value="all">Tất cả nhân viên</option>' + [...new Set(ORDERS.map(o => o.by || ''))].map(n => '<option value="' + esc(n) + '"' + (repStaff === n ? ' selected' : '') + '>' + (n ? esc(n) : 'Khách QR / tại quầy') + '</option>').join('') + '</select></div>' +
+            '<div class="field" style="min-width:160px"><label>Lọc theo nhân viên</label><select id="repStaff"><option value="all">Tất cả nhân viên</option>' + [...new Set(repToday().map(o => o.by))].map(n => '<option value="' + esc(n) + '"' + (repStaff === n ? ' selected' : '') + '>' + (n ? esc(n) : 'Khách QR / tại quầy') + '</option>').join('') + '</select></div>' +
             '<div class="field" style="min-width:180px"><label>Lọc theo món</label><select id="repDish"><option value="all">Tất cả món</option>' + MENU.map(m => '<option value="' + m.id + '"' + (repDish === m.id ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('') + '</select></div></div>' +
           '<div style="overflow-x:auto"><table class="bills"><thead><tr><th>Mã đơn</th><th>Bàn</th><th>Kênh</th><th>Nhân viên</th><th>Các món</th><th class="num">Tổng (đã VAT)</th></tr></thead><tbody>' +
-          (repPaidOrders().length ? repPaidOrders().map(o => '<tr><td><b>' + o.id + '</b></td><td>' + banLabel(o.table) + '</td><td>' + chanOf(o) + '</td><td>' + esc(o.by || '—') + '</td><td>' + o.items.map(i => esc(menuById(i.mid).name) + ' ×' + i.qty).join(', ') + '</td><td class="num"><b>' + fmt(withVAT(orderTotal(o))) + '</b></td></tr>').join('') : '<tr><td colspan="6" style="color:var(--muted)">Không có đơn đã thanh toán khớp bộ lọc.</td></tr>') +
+          (repPaidOrders().length ? repPaidOrders().map(o => '<tr><td><b>' + esc(o.id) + '</b></td><td>' + esc(banLabel(o.table)) + '</td><td>' + chanOf(o) + '</td><td>' + esc(o.by || '—') + '</td><td>' + o.items.map(i => esc((menuById(i.mid) || {}).name || i.name || i.mid) + ' ×' + i.qty).join(', ') + '</td><td class="num"><b>' + fmt(o.total) + '</b></td></tr>').join('') : '<tr><td colspan="6" style="color:var(--muted)">Không có đơn đã thanh toán khớp bộ lọc.</td></tr>') +
           '</tbody></table></div></div>' +
         '<div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Doanh thu theo kênh đơn</h2><span class="sub">· từ hóa đơn đã thu</span></div><div style="overflow-x:auto"><table class="bills"><thead><tr><th>Kênh</th><th class="num">Số hóa đơn</th><th class="num">Doanh thu</th></tr></thead><tbody>' +
           (byChan.length ? byChan.map(x => '<tr><td><b>' + x.c + '</b></td><td class="num">' + x.n + '</td><td class="num"><b>' + fmt(x.total) + '</b></td></tr>').join('') : '<tr><td colspan="3" style="color:var(--muted)">Chưa có hóa đơn nào.</td></tr>') +
         '</tbody></table></div></div>' +
-        '<div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Hóa đơn gần nhất</h2></div><div style="overflow-x:auto"><table class="bills"><thead><tr><th>Mã HĐ</th><th>Bàn</th><th>Giờ</th><th>Hình thức</th><th class="num">Số tiền</th></tr></thead><tbody>' +
-          [...BILLS].reverse().slice(0,10).map(b => '<tr><td><b>' + b.id + '</b></td><td>' + banLabel(b.table) + '</td><td>' + timeStr(b.at) + '</td><td>' + b.method + '</td><td class="num"><b>' + fmt(b.total) + '</b></td></tr>').join('') +
+        '<div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Đơn đã thu gần nhất</h2></div><div style="overflow-x:auto"><table class="bills"><thead><tr><th>Mã đơn</th><th>Bàn</th><th>Giờ</th><th>Hình thức</th><th class="num">Số tiền</th></tr></thead><tbody>' +
+          [...sales].reverse().slice(0,10).map(b => '<tr><td><b>' + esc(b.id) + '</b></td><td>' + esc(banLabel(b.table)) + '</td><td>' + timeStr(b.at) + '</td><td>' + esc(b.method) + '</td><td class="num"><b>' + fmt(b.total) + '</b></td></tr>').join('') +
         '</tbody></table></div></div>';
       bindPeriodSeg(); bindRepFilters();
     }
 
-    /* ---------- Doanh thu theo tháng / năm (dữ liệu mẫu, cộng dồn hóa đơn vừa thu) ---------- */
-    const MONTH_FULL_M = [0,0,0,0,0,0,0,0,0,0,0,0]; // reset 23/12/2026: doanh thu tháng tính từ hóa đơn thật
-    const MONTH_BILLS_FULL = [0,0,0,0,0,0,0,0,0,0,0,0];
-    const DAILY_M = [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]; // reset 23/12/2026
+    /* ---------- Doanh thu theo tháng / năm ---------- */
     function fmtFull(n){ if(n >= 1000000000) return (n / 1000000000).toLocaleString('vi-VN', {maximumFractionDigits:2}) + ' tỷ'; if(n >= 1000000) return Math.round(n / 1000000).toLocaleString('vi-VN') + 'tr'; return fmt(n); }
-    function todayBillCount(){ return BILLS.length; }
-    function dailySeries(){
-      const day = new Date().getDate(), arr = [];
-      for(let i = 1; i < day; i++) arr.push({day:i, rev: Math.round(DAILY_M[(i - 1) % DAILY_M.length] * 1000000), today:false});
-      arr.push({day:day, rev: todayRevenue(), today:true});
-      return arr;
+    function todayBillCount(){ return salesToday().length; }
+    /* n ngày bán gần nhất, cũ trước, hôm nay cuối; nối qua tháng trước. */
+    function lastDays(n){
+      const sum = {}; salesAll().forEach(x => { const k = bizKey(x.at); sum[k] = (sum[k] || 0) + x.total; });
+      const t = bizDate(Date.now()), out = [];
+      for(let i = n - 1; i >= 0; i--){ const d = new Date(t.getFullYear(), t.getMonth(), t.getDate() - i, 12), k = d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); out.push({day: d.getDate(), mo: d.getMonth(), yr: d.getFullYear(), rev: sum[k] || 0, today: !i}); }
+      return out;
     }
-    function monthToDateRev(){ return dailySeries().reduce((s,x) => s + x.rev, 0); }
-    function monthToDateBills(){ return todayBillCount(); }
+    function dailySeries(){ return lastDays(bizDate(Date.now()).getDate()); }
     function monthsOfYear(){
-      const cm = new Date().getMonth(), arr = [];
-      for(let m = 0; m < 12; m++){
-        if(m < cm) arr.push({m:m, rev: Math.round(MONTH_FULL_M[m] * 1000000), bills: MONTH_BILLS_FULL[m], st:'done'});
-        else if(m === cm) arr.push({m:m, rev: monthToDateRev(), bills: monthToDateBills(), st:'cur'});
-        else arr.push({m:m, rev:0, bills:0, st:'future'});
-      }
-      return arr;
+      const t = bizDate(Date.now()), cm = t.getMonth(), yr = t.getFullYear();
+      return Array.from({length: 12}, (_, m) => { const l = m > cm ? [] : salesMonth(yr, m); return {m, rev: salesSum(l), bills: l.length, st: m < cm ? 'done' : m === cm ? 'cur' : 'future'}; });
     }
     function pctHtml(cur, prev){
       if(!prev) return '<span style="color:var(--muted)">—</span>';
@@ -2006,11 +2049,12 @@
     }
 
     function rReportMonth(){
-      const d = new Date(), day = d.getDate(), mo = d.getMonth(), yr = d.getFullYear();
+      const d = bizDate(Date.now()), day = d.getDate(), mo = d.getMonth(), yr = d.getFullYear();
+      const sales = salesMonth(yr, mo);
       const series = dailySeries();
       const mtd = series.reduce((s,x) => s + x.rev, 0);
-      const mBills = monthToDateBills();
-      const prevSame = MONTH_FULL_M[(mo + 11) % 12] * 1000000 / 30 * day;
+      const mBills = sales.length;
+      const prevSame = salesSum(salesMonth(mo ? yr : yr - 1, (mo + 11) % 12).filter(x => bizDate(x.at).getDate() <= day));
       const bestDay = series.reduce((a,b) => b.rev > a.rev ? b : a, series[0]);
       const maxD = Math.max(1, ...series.map(x => x.rev));
       const W = 640, H = 190, bw = W / series.length;
@@ -2022,38 +2066,38 @@
           (showVal ? '<text x="' + (i * bw + bw / 2) + '" y="' + (155 - bh - 6) + '" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--ink)">' + (x.rev / 1000000).toLocaleString('vi-VN', {maximumFractionDigits:1}) + '</text>' : '') +
           (showDay ? '<text x="' + (i * bw + bw / 2) + '" y="176" text-anchor="middle" font-size="11" fill="' + (x.today ? 'var(--brand-deep)' : 'var(--muted)') + '"' + (x.today ? ' font-weight="800"' : '') + '>' + x.day + '</text>' : '');
       }).join('');
-      const topM = [...MENU].sort((a,b) => b.sold * b.price - a.sold * a.price).slice(0,5);
-      const splits = [['Tiền mặt',.34],['Chuyển khoản',.47],['Thẻ',.19]].map(([mt, p]) => ({mt, n: Math.round(mBills * p), total: Math.round(mtd * p)}));
-      const last7 = series.slice(-7).slice().reverse();
+      const dishes = salesDishes(sales), topM = dishes.slice(0, 5);
+      const splits = salesByMethod(sales);
+      const last8 = lastDays(8);
       $('#view-baocao').innerHTML =
         periodSeg() +
         '<div class="cards">' +
-          '<div class="stat"><div class="lbl">' + IC.money + 'Doanh thu tháng ' + (mo + 1) + '/' + yr + '</div><div class="val">' + fmtK(mtd) + '</div><div class="delta">' + pctHtml(mtd, prevSame) + ' so với cùng kỳ tháng trước · tính đến hôm nay</div></div>' +
-          '<div class="stat"><div class="lbl">' + IC.receipt + 'Hóa đơn trong tháng</div><div class="val">' + mBills.toLocaleString('vi-VN') + '</div><div class="delta">từ ngày 1/' + (mo + 1) + ' đến hôm nay</div></div>' +
+          '<div class="stat"><div class="lbl">' + IC.money + 'Doanh thu tháng ' + (mo + 1) + '/' + yr + '</div><div class="val">' + fmtK(mtd) + '</div><div class="delta">' + (prevSame ? pctHtml(mtd, prevSame) + ' so với cùng kỳ tháng trước' : salesNote()) + '</div></div>' +
+          '<div class="stat"><div class="lbl">' + IC.receipt + 'Đơn đã thu trong tháng</div><div class="val">' + mBills.toLocaleString('vi-VN') + '</div><div class="delta">từ ngày 1/' + (mo + 1) + ' đến hôm nay</div></div>' +
           '<div class="stat"><div class="lbl">' + IC.chart + 'Trung bình / ngày</div><div class="val">' + fmtK(Math.round(mtd / day)) + '</div><div class="delta">ngày cao nhất: ' + bestDay.day + '/' + (mo + 1) + ' · ' + fmtK(bestDay.rev) + '</div></div>' +
-          '<div class="stat"><div class="lbl">' + IC.fire + 'Trung bình / hóa đơn</div><div class="val">' + fmt(Math.round(mtd / mBills)) + '</div><div class="delta">trên ' + MENU.reduce((s,m) => s + m.sold, 0) * day + ' phần ăn đã bán trong tháng</div></div>' +
+          '<div class="stat"><div class="lbl">' + IC.fire + 'Trung bình / đơn</div><div class="val">' + fmt(mBills ? Math.round(mtd / mBills) : 0) + '</div><div class="delta">trên ' + dishes.reduce((t, x) => t + x.qty, 0).toLocaleString('vi-VN') + ' phần ăn đã bán trong tháng</div></div>' +
         '</div>' +
         '<div class="grid-2" style="margin-top:16px">' +
           '<div class="panel"><div class="panel-h"><h2>Doanh thu theo ngày · Tháng ' + (mo + 1) + '/' + yr + '</h2><span class="sub">· triệu đồng</span></div><div class="chart-wrap"><svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Biểu đồ doanh thu theo ngày trong tháng">' + bars + '<line x1="0" y1="155" x2="' + W + '" y2="155" stroke="var(--line)"/></svg></div>' +
-            '<div class="pay-split">' + splits.map(p => '<div class="ps"><span style="font-size:12.5px;color:var(--muted);font-weight:600">' + p.mt + ' · ' + p.n.toLocaleString('vi-VN') + ' đơn</span><b>' + fmt(p.total) + '</b></div>').join('') + '</div></div>' +
+            '<div class="pay-split">' + splits.map(p => '<div class="ps"><span style="font-size:12.5px;color:var(--muted);font-weight:600">' + esc(p.mt) + ' · ' + p.n.toLocaleString('vi-VN') + ' đơn</span><b>' + fmt(p.total) + '</b></div>').join('') + '</div></div>' +
           '<div class="panel"><div class="panel-h"><h2>Món đóng góp doanh thu cao nhất tháng</h2></div>' +
-            topM.map(m => { const sm = m.sold * day; return '<div class="topdish"><img src="' + dishImgSrc(m) + '" alt="' + esc(m.name) + '"><div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px">' + esc(m.name) + '</b><span style="font-weight:800">' + fmt(sm * m.price) + '</span></div><div style="font-size:12.5px;color:var(--muted)">' + sm.toLocaleString('vi-VN') + ' phần × ' + fmt(m.price) + '</div><div class="bar"><i style="width:' + Math.round(sm * m.price / (topM[0].sold * day * topM[0].price) * 100) + '%"></i></div></div></div>'; }).join('') +
+            topDishRows(topM) +
           '</div>' +
         '</div>' +
         '<div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Doanh thu 7 ngày gần nhất</h2></div><div style="overflow-x:auto"><table class="bills"><thead><tr><th>Ngày</th><th class="num">Doanh thu</th><th class="num">So với ngày trước</th></tr></thead><tbody>' +
-          last7.map(x => { const idx = series.indexOf(x); const prev = idx > 0 ? series[idx - 1].rev : 0; return '<tr><td><b>' + x.day + '/' + (mo + 1) + '/' + yr + '</b>' + (x.today ? ' <span class="chip brand">Hôm nay</span>' : '') + '</td><td class="num"><b>' + fmt(x.rev) + '</b></td><td class="num">' + (prev ? pctHtml(x.rev, prev) : '<span style="color:var(--muted)">—</span>') + '</td></tr>'; }).join('') +
+          last8.slice(1).map((x, i) => '<tr><td><b>' + x.day + '/' + (x.mo + 1) + '/' + x.yr + '</b>' + (x.today ? ' <span class="chip brand">Hôm nay</span>' : '') + '</td><td class="num"><b>' + fmt(x.rev) + '</b></td><td class="num">' + pctHtml(x.rev, last8[i].rev) + '</td></tr>').reverse().join('') +
         '</tbody></table></div></div>';
       bindPeriodSeg(); bindRepFilters();
     }
 
     function rReportYear(){
-      const d = new Date(), yr = d.getFullYear(), cm = d.getMonth();
+      const d = bizDate(Date.now()), yr = d.getFullYear(), cm = d.getMonth();
       const months = monthsOfYear();
-      const done = months.filter(x => x.st !== 'future');
+      const done = months.filter(x => x.rev > 0 || x.st === 'cur'); // chỉ tháng có số liệu
       const ytd = months.reduce((s,x) => s + x.rev, 0);
       const yBills = months.reduce((s,x) => s + x.bills, 0);
       const best = done.reduce((a,b) => b.rev > a.rev ? b : a, done[0]);
-      const maxM = Math.max(...done.map(x => x.rev));
+      const maxM = Math.max(1, ...done.map(x => x.rev));
       const W = 640, H = 190, bw = W / 12;
       const bars = months.map((x, i) => {
         if(x.st === 'future') return '<rect x="' + (i * bw + 9) + '" y="151" width="' + (bw - 18) + '" height="4" rx="2" fill="var(--surface2)" stroke="var(--line)"/>' +
@@ -2064,27 +2108,28 @@
           '<text x="' + (i * bw + bw / 2) + '" y="' + (155 - bh - 7) + '" text-anchor="middle" font-size="11" font-weight="700" fill="var(--ink)">' + Math.round(x.rev / 1000000) + '</text>' +
           '<text x="' + (i * bw + bw / 2) + '" y="176" text-anchor="middle" font-size="11.5" fill="' + (x.st === 'cur' ? 'var(--brand-deep)' : 'var(--muted)') + '"' + (x.st === 'cur' ? ' font-weight="800"' : '') + '>T' + (x.m + 1) + '</text>';
       }).join('');
-      const years = [{y:yr - 2, rev:1984200000, bills:10284, cur:false}, {y:yr - 1, rev:2347100000, bills:12156, cur:false}, {y:yr, rev:ytd, bills:yBills, cur:true}];
-      const maxY = Math.max(...years.map(x => x.rev));
+      /* Chỉ năm nào có đơn thật mới hiện, không so với số ước lượng. */
+      const years = [yr - 2, yr - 1, yr].map(n => { const l = n === yr ? null : salesAll().filter(x => bizDate(x.at).getFullYear() === n); return {y: n, rev: l ? salesSum(l) : ytd, bills: l ? l.length : yBills, months: l ? new Set(l.map(x => bizDate(x.at).getMonth())).size : done.length, cur: n === yr}; }).filter(x => x.cur || x.bills);
+      const maxY = Math.max(1, ...years.map(x => x.rev));
       $('#view-baocao').innerHTML =
         periodSeg() +
         '<div class="cards">' +
-          '<div class="stat"><div class="lbl">' + IC.money + 'Doanh thu năm ' + yr + '</div><div class="val">' + fmtFull(ytd) + '</div><div class="delta">đến hết tháng ' + (cm + 1) + ' · đang cộng dồn</div></div>' +
-          '<div class="stat"><div class="lbl">' + IC.receipt + 'Hóa đơn trong năm</div><div class="val">' + yBills.toLocaleString('vi-VN') + '</div><div class="delta">gồm cả đơn tại quầy và QR</div></div>' +
+          '<div class="stat"><div class="lbl">' + IC.money + 'Doanh thu năm ' + yr + '</div><div class="val">' + fmtFull(ytd) + '</div><div class="delta">đến hết tháng ' + (cm + 1) + ' · ' + salesNote() + '</div></div>' +
+          '<div class="stat"><div class="lbl">' + IC.receipt + 'Đơn đã thu trong năm</div><div class="val">' + yBills.toLocaleString('vi-VN') + '</div><div class="delta">gồm cả đơn tại quầy và QR</div></div>' +
           '<div class="stat"><div class="lbl">' + IC.chart + 'Trung bình / tháng</div><div class="val">' + fmtK(Math.round(ytd / done.length)) + '</div><div class="delta">trên ' + done.length + ' tháng đã có doanh thu</div></div>' +
           '<div class="stat"><div class="lbl">' + IC.fire + 'Tháng cao nhất</div><div class="val">' + fmtK(best.rev) + '</div><div class="delta">Tháng ' + (best.m + 1) + '/' + yr + (best.st === 'cur' ? ' · chưa hết tháng' : '') + '</div></div>' +
         '</div>' +
         '<div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Doanh thu theo tháng · Năm ' + yr + '</h2><span class="sub">· triệu đồng · tháng hiện tại tính đến hôm nay</span></div><div class="chart-wrap"><svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Biểu đồ doanh thu theo tháng trong năm">' + bars + '<line x1="0" y1="155" x2="' + W + '" y2="155" stroke="var(--line)"/></svg></div></div>' +
-        '<div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Tổng hợp doanh thu từng tháng</h2></div><div style="overflow-x:auto"><table class="bills months"><thead><tr><th>Tháng</th><th class="num">Doanh thu</th><th>Hóa đơn</th><th class="num">TB / hóa đơn</th><th class="num">So tháng trước</th></tr></thead><tbody>' +
+        '<div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Tổng hợp doanh thu từng tháng</h2></div><div style="overflow-x:auto"><table class="bills months"><thead><tr><th>Tháng</th><th class="num">Doanh thu</th><th>Đơn đã thu</th><th class="num">TB / đơn</th><th class="num">So tháng trước</th></tr></thead><tbody>' +
           months.map(x => {
             if(x.st === 'future') return '<tr><td><b>Tháng ' + (x.m + 1) + '/' + yr + '</b></td><td class="num" style="color:var(--muted)">—</td><td style="color:var(--muted)">—</td><td class="num" style="color:var(--muted)">—</td><td class="num"><span class="chip gray">Chưa có dữ liệu</span></td></tr>';
-            const prev = x.m === 0 ? Math.round(MONTH_FULL_M[11] * 1000000) : months[x.m - 1].rev;
-            return '<tr><td><b>Tháng ' + (x.m + 1) + '/' + yr + '</b>' + (x.st === 'cur' ? ' <span class="chip brand">Đang chạy</span>' : '') + '</td><td class="num"><b>' + fmt(x.rev) + '</b></td><td>' + x.bills.toLocaleString('vi-VN') + '</td><td class="num">' + fmt(Math.round(x.rev / x.bills)) + '</td><td class="num">' + pctHtml(x.rev, prev) + '</td></tr>';
+            const prev = x.m === 0 ? salesSum(salesMonth(yr - 1, 11)) : months[x.m - 1].rev;
+            return '<tr><td><b>Tháng ' + (x.m + 1) + '/' + yr + '</b>' + (x.st === 'cur' ? ' <span class="chip brand">Đang chạy</span>' : '') + '</td><td class="num"><b>' + fmt(x.rev) + '</b></td><td>' + x.bills.toLocaleString('vi-VN') + '</td><td class="num">' + fmt(x.bills ? Math.round(x.rev / x.bills) : 0) + '</td><td class="num">' + pctHtml(x.rev, prev) + '</td></tr>';
           }).join('') +
-          '<tr style="background:var(--surface2)"><td><b>Tổng năm ' + yr + ' (đến tháng ' + (cm + 1) + ')</b></td><td class="num"><b>' + fmt(ytd) + '</b></td><td><b>' + yBills.toLocaleString('vi-VN') + '</b></td><td class="num"><b>' + fmt(Math.round(ytd / yBills)) + '</b></td><td class="num"></td></tr>' +
+          '<tr style="background:var(--surface2)"><td><b>Tổng năm ' + yr + ' (đến tháng ' + (cm + 1) + ')</b></td><td class="num"><b>' + fmt(ytd) + '</b></td><td><b>' + yBills.toLocaleString('vi-VN') + '</b></td><td class="num"><b>' + fmt(yBills ? Math.round(ytd / yBills) : 0) + '</b></td><td class="num"></td></tr>' +
         '</tbody></table></div></div>' +
-        '<div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Doanh thu theo năm</h2><span class="sub">· so sánh 3 năm gần nhất</span></div><div style="padding:2px 18px 16px">' +
-          years.map((y, i) => '<div style="margin-top:14px"><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><b style="font-size:16px">Năm ' + y.y + '</b>' + (y.cur ? '<span class="chip brand">Đang cộng dồn · đến tháng ' + (cm + 1) + '</span>' : i === 0 ? '<span style="font-size:12.5px;color:var(--muted)">năm gốc để so sánh</span>' : pctHtml(y.rev, years[i - 1].rev) + '<span style="font-size:12.5px;color:var(--muted)">so với năm trước</span>') + '<span style="margin-left:auto;font-weight:800;font-size:16.5px">' + fmtFull(y.rev) + '</span></div><div style="height:9px;border-radius:99px;background:var(--surface2);overflow:hidden;margin-top:6px"><i style="display:block;height:100%;width:' + Math.round(y.rev / maxY * 100) + '%;background:' + (y.cur ? 'var(--amber)' : 'var(--brand)') + ';border-radius:99px"></i></div><div style="font-size:12.5px;color:var(--muted);margin-top:4px">' + y.bills.toLocaleString('vi-VN') + ' hóa đơn · trung bình ' + fmtK(Math.round(y.rev / (y.cur ? done.length : 12))) + ' / tháng</div></div>').join('') +
+        '<div class="panel" style="margin-top:16px"><div class="panel-h"><h2>Doanh thu theo năm</h2><span class="sub">· các năm có số liệu trên hệ thống</span></div><div style="padding:2px 18px 16px">' +
+          years.map((y, i) => '<div style="margin-top:14px"><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><b style="font-size:16px">Năm ' + y.y + '</b>' + (y.cur ? '<span class="chip brand">Đang cộng dồn · đến tháng ' + (cm + 1) + '</span>' : i === 0 ? '<span style="font-size:12.5px;color:var(--muted)">năm gốc để so sánh</span>' : pctHtml(y.rev, years[i - 1].rev) + '<span style="font-size:12.5px;color:var(--muted)">so với năm trước</span>') + '<span style="margin-left:auto;font-weight:800;font-size:16.5px">' + fmtFull(y.rev) + '</span></div><div style="height:9px;border-radius:99px;background:var(--surface2);overflow:hidden;margin-top:6px"><i style="display:block;height:100%;width:' + Math.round(y.rev / maxY * 100) + '%;background:' + (y.cur ? 'var(--amber)' : 'var(--brand)') + ';border-radius:99px"></i></div><div style="font-size:12.5px;color:var(--muted);margin-top:4px">' + y.bills.toLocaleString('vi-VN') + ' đơn · trung bình ' + fmtK(Math.round(y.rev / (y.months || 1))) + ' / tháng</div></div>').join('') +
         '</div></div>';
       bindPeriodSeg(); bindRepFilters();
     }
@@ -2208,7 +2253,7 @@
       $('#gPlace').addEventListener('click', () => {
         const note = $('#gNote').value.trim();
         const o = {id:newOrderId(), table:gTable, src:'QR', at:Date.now(), note, paid:false, by:'',
-          items: entries.map(([id, q]) => { const base = menuById(id); if(base) base.sold += q; const ni = $('#modalRoot [data-gnote="' + id + '"]'); const cur = curDishOf(id); return {mid:id, qty:q, price: cur ? cur.price : (base ? base.price : 0), note: ni ? ni.value.trim() : '', st:'cho'}; })};
+          items: entries.map(([id, q]) => { const base = menuById(id); const ni = $('#modalRoot [data-gnote="' + id + '"]'); const cur = curDishOf(id); return {mid:id, qty:q, price: cur ? cur.price : (base ? base.price : 0), note: ni ? ni.value.trim() : '', st:'cho'}; })};
         hbApi('saveorder', {order: o});
         hbGuestTrack(o);
         ORDERS.push(o);
@@ -2640,7 +2685,7 @@
        mỗi lượt poll đối chiếu Sheet, chưa thấy đơn (hoặc thiếu món/chưa thanh toán) thì
        TỰ GỬI LẠI sau 8 giây, lặp tới khi Sheet xác nhận. Hộp thư lưu localStorage nên
        tải lại trang giữa chừng vẫn gửi tiếp. saveorder/payorder phía Sheet đều idempotent. */
-    const HB_BUILD = '20261228-1200';
+    const HB_BUILD = '20261228-1330';
     let HB_OUTBOX = {};
     try { HB_OUTBOX = JSON.parse(localStorage.getItem('haibeo_outbox') || '{}') || {}; } catch(e){ HB_OUTBOX = {}; }
     function hbOutboxSave(){ try { localStorage.setItem('haibeo_outbox', JSON.stringify(HB_OUTBOX)); } catch(e){ hbStoreWarn(); } }
@@ -2924,6 +2969,7 @@
       if(hbStaffPullBusy) return hbStaffPullBusy; // đang tải thì chờ chung lượt đó, để đăng nhập không báo sai PIN oan
       return hbStaffPullBusy = hbApiGet('getdata', {}, 30000).then(j => {
         hbStaffPullBusy = false;
+        if(j && j.ok && j.data && j.data.orders && salesPut(j.data.orders, j.data.details, true)) salesRedraw();
         const rows = (j && j.data && j.data.staff) || [];
         if(!rows.length) return false;
         const sheetStaff = rows.filter(r => r.Ma).map(r => ({
@@ -2992,7 +3038,7 @@
     const HB_RESENT = {};
     function hbHeal(key, action, payload){ if(Date.now() - (HB_RESENT[key] || 0) < 15000) return; HB_RESENT[key] = Date.now(); hbSendRaw(action, payload); }
     function hbMergeRemote(data){
-      let changed = false;
+      let changed = salesPut(data.orders, data.details, false);
       const detailsByOrder = {};
       (data.details || []).forEach(d => { const arr = (detailsByOrder[d.MaDon] = detailsByOrder[d.MaDon] || []); const ex = arr.find(x => x.MaMon === d.MaMon); if(ex){ ex.SoLuong = (Number(ex.SoLuong) || 0) + (Number(d.SoLuong) || 0); ex.DaIn = Math.max(Number(ex.DaIn) || 0, Number(d.DaIn) || 0); } else arr.push(Object.assign({}, d)); });
       (data.orders || []).forEach(row => {
@@ -3211,15 +3257,17 @@
     }
     /* ---- Lọc báo cáo theo bàn / nhân viên / món + xuất CSV ---- */
     let repTable = 'all', repStaff = 'all', repDish = 'all';
+    /* Tên nhân viên không có trên Sheet nên chỉ biết với đơn tạo từ máy này. */
+    function repToday(){ return salesToday().map(x => Object.assign({by: (ORDERS.find(o => o.id === x.id) || {}).by || ''}, x)); }
     function repPaidOrders(){
-      return ORDERS.filter(o => o.paid)
+      return repToday()
         .filter(o => repTable === 'all' || o.table === repTable)
         .filter(o => repStaff === 'all' || (o.by || '') === repStaff)
         .filter(o => repDish === 'all' || o.items.some(i => i.mid === repDish));
     }
     function exportOrdersCSV(){
       const rows = [['MaDon', 'Ban', 'Kenh', 'NhanVien', 'GioVao', 'TongTien', 'CacMon']];
-      repPaidOrders().forEach(o => rows.push([o.id, o.table, chanOf(o), o.by || '', timeStr(o.at), withVATRate(orderTotal(o), o.vatRate != null ? o.vatRate : 8), o.items.map(i => menuById(i.mid).name + ' x' + i.qty).join('; ')]));
+      repPaidOrders().forEach(o => rows.push([o.id, o.table, chanOf(o), o.by || '', timeStr(o.at), o.total, o.items.map(i => ((menuById(i.mid) || {}).name || i.name || i.mid) + ' x' + i.qty).join('; ')]));
       const csv = '\ufeff' + rows.map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\n');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8'}));
@@ -3239,15 +3287,18 @@
        Không gọi API ngoài, không bịa số: mọi con số lấy từ ORDERS / BILLS / MENU / HB (kho, khách, sổ quỹ)
        đang có trong app lúc hỏi. Chuỗi ngày trước lấy từ dailySeries() của mục Báo cáo. */
     function aiNorm(s){ return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd'); }
-    function aiPeak(){ return HOUR_REV.reduce((a, b) => b[1] > a[1] ? b : a); }
+    function aiPeak(){ return hourRev().reduce((a, b) => b[1] > a[1] ? b : a); }
     function aiTopDish(){ return [...MENU].sort((a, b) => b.sold - a.sold)[0]; }
-    function aiYesterday(){ const ds = dailySeries(); return ds.length > 1 ? ds[ds.length - 2] : null; }
+    function aiYesterday(){ return lastDays(2)[0]; }
     function aiProfitToday(){
       const rev = todayRevenue();
       const chi = HB.cash.filter(e => e.type === 'chi' && e.date === todayStr()).reduce((s, e) => s + e.amt, 0);
-      let cogs = 0, revKnown = 0;
-      ORDERS.filter(o => o.paid).forEach(o => { revKnown += withVATRate(orderTotal(o), o.vatRate != null ? o.vatRate : 8); o.items.forEach(it => { const c = dishCost(it.mid); const mm = menuById(it.mid); cogs += (c > 0 ? c : (mm ? mm.price * 0.35 : 0)) * it.qty; }); });
-      cogs = Math.round(cogs + Math.max(0, rev - revKnown) * 0.35);
+      let cogs = 0;
+      salesToday().forEach(x => {
+        if(!x.items.length) cogs += x.total * 0.35;
+        x.items.forEach(it => { const c = dishCost(it.mid); cogs += (c > 0 ? c : it.price * 0.35) * it.qty; });
+      });
+      cogs = Math.round(cogs);
       return {rev, chi, cogs, profit: rev - cogs - chi};
     }
     function aiPromo(){
@@ -3274,9 +3325,9 @@
       const free = TABLES.filter(t => tableState(t).k === 'free').length;
       return '<b>BÁO CÁO NGÀY — ' + esc(SHOP.name) + '</b><br>' +
         '• Doanh thu hôm nay: <b>' + fmt(rev) + '</b>' + (pct !== null ? ' (' + (pct >= 0 ? 'tăng ' : 'giảm ') + Math.abs(pct) + '% so với hôm qua ' + fmt(y.rev) + ')' : '') + '<br>' +
-        '• Hóa đơn đã thu: <b>' + todayBillCount() + '</b> · Đơn đang phục vụ: ' + activeOrders().length + ' đơn · Bàn trống: ' + free + '/' + TABLES.length + '<br>' +
-        '• Món bán chạy nhất: <b>' + esc(top.name) + '</b> — ' + top.sold + ' phần (' + fmt(top.sold * top.price) + ')<br>' +
-        '• Giờ cao điểm: <b>' + peak[0] + '</b> (' + peak[1].toLocaleString('vi-VN') + ' nghìn đồng)<br>' +
+        '• Đơn đã thu: <b>' + todayBillCount() + '</b> · Đơn đang phục vụ: ' + activeOrders().length + ' đơn · Bàn trống: ' + free + '/' + TABLES.length + '<br>' +
+        (top.sold ? '• Món bán chạy nhất: <b>' + esc(top.name) + '</b> — ' + top.sold + ' phần<br>' : '') +
+        (peak[1] ? '• Giờ cao điểm: <b>' + peak[0] + '</b> (' + peak[1].toLocaleString('vi-VN') + ' nghìn đồng)<br>' : '') +
         '• Lãi ước tính hôm nay: <b>' + fmt(aiProfitToday().profit) + '</b> (giá vốn theo định lượng kho, món chưa có định lượng tạm tính 35% + chi phí sổ quỹ)<br>' +
         '• Nguyên liệu sắp hết: ' + (low.length ? low.map(i => esc(i.name) + ' (còn ' + i.stock + ' ' + i.unit + ')').join(', ') : 'không có — kho đang ổn');
     }
@@ -3312,6 +3363,7 @@
       }
       if(has('cao diem', 'dong khach', 'gio nao')){
         const peak = aiPeak();
+        if(!peak[1]) return 'Hôm nay chưa có đơn nào đã thu tiền nên chưa có giờ cao điểm.';
         return 'Giờ cao điểm của quán là <b>' + peak[0] + '</b> với doanh thu ' + peak[1].toLocaleString('vi-VN') + ' nghìn đồng — khung giờ nên bố trí đủ nhân viên order và bếp.';
       }
       if(has('ban ') || has('ban nao', 'con ban', 'ban trong')){
@@ -3327,20 +3379,19 @@
         return 'Doanh thu <b>hôm qua</b>: ' + fmt(y.rev) + '. Hôm nay đang ở mức ' + fmt(rev) + ' — ' + (pct >= 0 ? 'cao hơn' : 'thấp hơn') + ' hôm qua ' + Math.abs(pct) + '%.';
       }
       if(has('tuan')){
-        const ds = dailySeries().slice(-7);
+        const ds = lastDays(7);
         const sum = ds.reduce((s, x) => s + x.rev, 0);
         return 'Doanh thu <b>7 ngày gần nhất</b> (gồm hôm nay): <b>' + fmt(sum) + '</b>, trung bình ' + fmt(Math.round(sum / ds.length)) + '/ngày trên ' + ds.length + ' ngày có dữ liệu.';
       }
       if(has('doanh thu', 'hom nay', 'tong quan', 'tinh hinh')){
         const y = aiYesterday();
         const pct = y && y.rev ? Math.round((todayRevenue() - y.rev) / y.rev * 1000) / 10 : null;
-        return 'Doanh thu <b>hôm nay</b>: <b>' + fmt(todayRevenue()) + '</b>' + (pct !== null ? ' (' + (pct >= 0 ? '▲ tăng ' : '▼ giảm ') + Math.abs(pct) + '% so với hôm qua)' : '') + '.<br>Đã thu ' + todayBillCount() + ' hóa đơn · đang phục vụ ' + activeOrders().length + ' đơn · bếp còn ' + kitchenCount() + ' món chờ nấu.';
+        return 'Doanh thu <b>hôm nay</b>: <b>' + fmt(todayRevenue()) + '</b>' + (pct !== null ? ' (' + (pct >= 0 ? '▲ tăng ' : '▼ giảm ') + Math.abs(pct) + '% so với hôm qua)' : '') + '.<br>Đã thu ' + todayBillCount() + ' đơn · đang phục vụ ' + activeOrders().length + ' đơn · bếp còn ' + kitchenCount() + ' món chờ nấu.';
       }
       return 'Tôi là Trợ lý AI Hải Béo — tôi trả lời từ dữ liệu thật của quán. Anh/chị thử hỏi:<br>• "Doanh thu hôm nay?" / "Doanh thu hôm qua?" / "Doanh thu tuần này?"<br>• "Món bán chạy nhất?"<br>• "Bàn nào đang trống?"<br>• "Nguyên liệu nào sắp hết?"<br>• "Khách VIP là ai?" / "Ai đang nợ?"<br>• "Lãi hôm nay bao nhiêu?" · "Giờ cao điểm?"<br>• "Báo cáo ngày" hoặc "Gợi ý khuyến mãi"';
     }
     function aiInsightsHTML(){
-      const ds = dailySeries();
-      const today = ds[ds.length - 1], y = ds.length > 1 ? ds[ds.length - 2] : null;
+      const [y, today] = lastDays(2);
       const pct = y && y.rev ? Math.round((today.rev - y.rev) / y.rev * 1000) / 10 : null;
       const topRev = [...MENU].sort((a, b) => b.sold * b.price - a.sold * a.price)[0];
       const totDish = MENU.reduce((s, m) => s + m.sold * m.price, 0);
@@ -3348,9 +3399,9 @@
       const peak = aiPeak(), low = lowStock();
       const bullets = [
         pct !== null ? 'Doanh thu hôm nay ' + fmt(today.rev) + ' — ' + (pct >= 0 ? 'tăng ' : 'giảm ') + Math.abs(pct) + '% so với hôm qua (' + fmt(y.rev) + ').' : 'Doanh thu hôm nay ' + fmt(today.rev) + '.',
-        'Món đóng góp doanh thu cao nhất: ' + esc(topRev.name) + ' chiếm ' + share + '% doanh thu theo món (' + fmt(topRev.sold * topRev.price) + ').',
+        !totDish ? 'Hôm nay chưa có món nào đã thu tiền.' : 'Món đóng góp doanh thu cao nhất: ' + esc(topRev.name) + ' chiếm ' + share + '% doanh thu theo món (' + fmt(topRev.sold * topRev.price) + ').',
         low.length ? 'Rủi ro kho: ' + low.length + ' nguyên liệu dưới định mức (' + low.map(i => esc(i.name)).join(', ') + ') — nên nhập hàng trước giờ cao điểm.' : 'Kho nguyên liệu đang ổn, không mặt hàng nào dưới định mức.',
-        'Giờ cao điểm ' + peak[0] + ' (' + peak[1].toLocaleString('vi-VN') + ' nghìn đồng) — cân nhắc tăng nhân viên khung giờ này.',
+        !peak[1] ? 'Hôm nay chưa có đơn đã thu nên chưa xác định giờ cao điểm.' : 'Giờ cao điểm ' + peak[0] + ' (' + peak[1].toLocaleString('vi-VN') + ' nghìn đồng) — cân nhắc tăng nhân viên khung giờ này.',
         'Lãi ước tính hôm nay ' + fmt(aiProfitToday().profit) + ' sau giá vốn theo định lượng kho và chi phí sổ quỹ.'
       ];
       return '<div class="panel" style="margin-top:16px;border:1.5px solid var(--brand)"><div class="panel-h"><h2>AI nhận xét</h2><span class="sub">· tự động từ dữ liệu thật của quán</span></div><div style="padding:2px 18px 15px;font-size:14px;line-height:1.7">' + bullets.map(b => '<div>• ' + b + '</div>').join('') + '</div></div>';

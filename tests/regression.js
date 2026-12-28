@@ -37,7 +37,7 @@ async function boot(opt = {}){
         if(o && o.method === 'POST'){ posts.push(JSON.parse(o.body)); return Promise.resolve({json: () => Promise.resolve({ok: true})}); }
         const a = /action=(\w+)/.exec(url)[1]; gets.push(a);
         const j = a === 'poll' ? {ok: true, orders: srv.orders, details: srv.details, calls: srv.calls, serverTime: Date.now()}
-          : a === 'config' ? {ok: true, config: srv.config} : {ok: true, data: {staff: srv.staff, orders: srv.all}};
+          : a === 'config' ? {ok: true, config: srv.config} : {ok: true, data: {staff: srv.staff, orders: srv.all, details: srv.allDetails}};
         return Promise.resolve({json: () => wait(a === 'getdata' ? opt.slowStaff || 0 : 0).then(() => JSON.parse(JSON.stringify(j)))});
       };
     }});
@@ -163,7 +163,26 @@ const add = (a, tid, mid, n) => { a.ev('staffAddItems')(tid); for(let i = 0; i <
     a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', 'M45', 1)]; a.merge();
     a.ev('openPay')('B01'); a.click('#payConfirm'); a.ev('go')('baocao'); a.ev('rReportDay')();
     const t = a.$('#view-baocao').textContent;
-    ok(!/2\.145\.000|2\.610\.000|2\.664\.000|454\.000|5,1%/.test(t), 'còn số mẫu'); ok(/Hóa đơn đã thu1gồm/.test(t), 'số hóa đơn sai');
+    ok(!/2\.145\.000|2\.610\.000|2\.664\.000|454\.000|5,1%/.test(t), 'còn số mẫu'); ok(/Đơn đã thu1gồm/.test(t), 'số hóa đơn sai');
+  });
+
+  const sale = (id, daysAgo, total, more) => Object.assign(row(id, 'B01', 'thanhtoan'), {ThoiGian: new Date(Date.now() - daysAgo * 86400000).toISOString(), TongTien: total, GiamDiem: 0, HinhThucTT: 'Chuyển khoản'}, more);
+  await test('Doanh thu lấy từ Sheet: máy chưa thu đơn nào vẫn thấy đủ, ngày cũ không mất', async a => {
+    a.srv.all = [sale('DH1', 0, 108000), sale('DH2', 0, 100000, {GiamDiem: 5000}), sale('DH3', 1, 300000), sale('DH4', 400, 700000), Object.assign(row('DH5', 'B02'), {TongTien: 999000})];
+    a.srv.allDetails = [det('DH1', 'M45', 2), det('DH2', 'M01', 2)];
+    await a.ev('hbPullStaff')(); eq(a.ev('todayRevenue()'), 203000); eq(a.ev('lastDays(2)[0].rev'), 300000);
+    a.ev('go')('tongquan'); ok(/203/.test(a.$('#view-tongquan').textContent)); a.ev('go')('baocao');
+    for(const f of ['rReportDay', 'rReportMonth', 'rReportYear']){ a.ev(f)(); const t = a.$('#view-baocao').textContent; ok(!/NaN|Infinity|undefined/.test(t), f + ' hiện số lỗi'); ok(!/1,98|2,35|999\.000/.test(t), f + ' có số không thật'); }
+  });
+  await test('Doanh thu không cộng hai lần khi hóa đơn máy này đã lên Sheet; máy khác thu thì cộng ngay', a => {
+    a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', 'M45', 2)]; a.merge();
+    a.ev('openPay')('B01'); a.click('#payConfirm'); const paid = a.ev('todayRevenue()'); ok(paid > 0, 'vừa thu chưa thấy doanh thu');
+    a.srv.orders = [sale('DH1', 0, paid)]; a.merge(); eq(a.ev('todayRevenue()'), paid);
+    a.srv.orders.push(sale('DH2', 0, 50000)); a.merge(); eq(a.ev('todayRevenue()'), paid + 50000); eq(a.ev('todayBillCount()'), 2);
+  });
+  await test('Quán chưa có đơn nào: báo cáo ngày, tháng, năm và trợ lý không hiện số lỗi', a => {
+    a.ev('go')('baocao'); for(const f of ['rReportDay', 'rReportMonth', 'rReportYear']){ a.ev(f)(); ok(!/NaN|Infinity|undefined/.test(a.$('#view-baocao').textContent), f); }
+    ok(!/NaN|undefined/.test(a.ev('aiDailyReport()')));
   });
 
   /* --- IN PHIẾU BẾP --- */
