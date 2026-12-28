@@ -314,6 +314,37 @@ const add = (a, tid, mid, n) => { a.ev('staffAddItems')(tid); for(let i = 0; i <
     a.srv.orders = []; a.srv.details = []; add(a, 'B02', 'M45', 1); await poll(); await poll(); eq(a.ev('tableDue("B01")'), 0); ok(a.ev('tableDue("B02")') > 0);
   });
 
+  /* --- BÀN VÀ MÓN QUÁN TỰ SỬA (lỗi 28/12: thêm xong vài phút tự mất) --- */
+  const store = a => Object.fromEntries(Object.entries(a.w.localStorage));
+  const addDish = (a, n, p) => { a.ev('dishForm')(null); a.$('#fName').value = n; a.$('#fPrice').value = p; a.click('#fSave'); };
+  const reload = async (a, f) => { const b = await boot({storage: store(a)}); try { f(b); eq(b.errors, []); } finally { b.close(); } };
+  await test('Thêm bàn, thêm món, sửa giá, xóa món, báo hết: tải lại trang vẫn còn và đã gửi lên Sheet', async a => {
+    a.ev('tableForm')(null); a.$('#tName').value = 'Sân 1'; a.$('#tId').value = 'S01'; a.$('#tZone').value = 'Sân'; a.click('#tSave');
+    addDish(a, 'Món thử', '12000'); a.ev('dishForm')(a.ev("menuById('M45')")); a.$('#fPrice').value = '77000'; a.click('#fSave');
+    a.ev('go')('thucdon'); a.click('[data-del="M46"]'); a.click('#cfDel'); const x = a.$('[data-out="M47"]'); x.checked = false; x.dispatchEvent(new a.w.Event('change')); await wait(60);
+    const keys = a.sent('saveconfig').flatMap(p => p.rows.map(r => r.Khoa)); ok(['Ban.S01', 'Mon.M45', 'Mon.M46', 'Mon.M47'].every(k => keys.includes(k)), keys.join()); eq(a.ev('Object.keys(EDIT_WAIT).length'), 0);
+    await reload(a, b => { eq([b.ev("banLabel('S01')"), b.ev("menuById('M45').price"), b.ev("menuById('M47').out")], ['Sân 1', 77000, true]); const l = b.ev('MENU_OVERRIDE="day"; menuItemsNow()'); ok(l.some(m => m.name === 'Món thử') && !l.some(m => m.id === 'M46')); });
+  });
+  await test('Mất mạng lúc thêm món: giữ trên máy và tự gửi lại khi có mạng', async a => {
+    a.srv.down = true; addDish(a, 'Món thử', '12000'); await wait(20); eq(a.sent('saveconfig').length, 0); eq(a.ev('Object.keys(EDIT_WAIT).length'), 1);
+    a.srv.down = false; a.ev('editPush')(); await wait(20); eq(a.sent('saveconfig').length, 1); eq(a.ev('Object.keys(EDIT_WAIT).length'), 0);
+  });
+  await test('Cấu hình cũ trên Sheet không đè thay đổi mới hơn trên máy; bản mới hơn thì nhận', async a => {
+    a.ev('editSave')('Mon.M45', {price: 90000}); await wait(20); const pull = async (price, at) => { a.srv.config = [{Khoa: 'Mon.M45', GiaTri: JSON.stringify({price, at})}]; await a.ev('hbPullMenuConfig')(); return a.ev("menuById('M45').price"); };
+    eq(await pull(1000, 5), 90000); eq(await pull(95000, Date.now() + 60000), 95000);
+  });
+  await test('Món máy này chưa biết vẫn hiện ở bếp và tính tiền, không bị bỏ khỏi đơn', a => {
+    a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', 'MZZ9', 2, 'cho', {TenMon: 'Món máy khác <b>', DonGia: 30000})]; a.merge();
+    eq(a.ev("ordersOfTable('B01')[0].items.length"), 1); eq(a.ev("menuById('MZZ9').name"), 'Món máy khác b'); a.ev('go')('bep'); ok(/Món máy khác/.test(a.$('#view-bep').textContent)); ok(!a.ev('menuItemsNow()').some(m => m.id === 'MZZ9'));
+  });
+  await test('Bàn Mang về và đồ uống có sẵn, đồ uống bán cả menu đêm, đơn mang về ghi kênh Mang đi', a => {
+    for(const m of ['day', 'night']){ a.ev('MENU_OVERRIDE="' + m + '"'); eq(a.ev("menuItemsNow().filter(m => m.cat === 'Đồ uống').map(m => m.price)"), [13000, 78000, 117000, 15000, 15000, 10000, 20000, 70000, 70000, 70000]); ok(a.ev("menuCatsNow().includes('Đồ uống')")); }
+    a.ev('staffAddItems')('MV'); a.click('[data-sinc="U01"]'); a.click('#staffConfirm'); eq([a.ev("ordersOfTable('MV')[0].src"), a.ev("tableSpeak('MV')")], ['Mang đi', 'Mang về']);
+  });
+  await test('Dữ liệu bàn/món lạ trong cấu hình không chèn được mã', async a => {
+    a.srv.config = [{Khoa: 'Ban.X1', GiaTri: JSON.stringify({name: '<img id=bad src=x>', zone: '<img id=bad>', at: 9})}, {Khoa: 'Mon.X2', GiaTri: JSON.stringify({name: '<img id=bad>', price: 5, img: 'x" onerror="1', at: 9})}, {Khoa: 'Mon.X3', GiaTri: '{hỏng'}];
+    await a.ev('hbPullMenuConfig')(); a.ev('go')('ban'); a.ev('go')('thucdon'); ok(!a.$('#bad')); eq(a.ev("menuById('X2').img"), '');
+  });
   await test('In từ điện thoại: khai báo đúng khổ giấy từng phiếu; máy tính không bị ép khổ', a => {
     a.srv.orders = [row('DH1', 'B01'), row('DH2', 'B01')]; a.srv.details = [det('DH1', 'M45', 1), det('DH2', 'M46', 1)]; a.merge();
     const rule = () => a.$('#pageRule').textContent, go = () => { a.ev('printKitchen')(['DH1', 'DH2'], true); return rule(); };
