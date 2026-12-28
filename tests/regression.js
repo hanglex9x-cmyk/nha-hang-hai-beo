@@ -328,6 +328,31 @@ const add = (a, tid, mid, n) => { a.ev('staffAddItems')(tid); for(let i = 0; i <
     eq(vis(), 'none'); a.click('#guestExit'); a.w.document.dispatchEvent(new a.w.KeyboardEvent('keydown', {key: 'Escape'}));
     ok(a.$('#guestView').classList.contains('open'), 'khách thoát được ra ngoài');
   }, {hash: '#ban=B01'});
+  const QR1 = {hash: '#ban=B01'};
+  await test('Khách QR: thanh giỏ hiện nút Xem & đặt món', a => {
+    a.click('#phoneRoot [data-inc]'); const b = a.$('#gCartBar').lastElementChild;
+    ok(/đặt món/.test(b.textContent)); ok(a.w.getComputedStyle(b).display !== 'none', 'nút bị ẩn');
+    a.click('#gCartBar'); ok(a.$('#gPlace'));
+  }, QR1);
+  await test('Khách QR: chọn nhóm, thêm món, gõ tìm không vẽ lại thanh nhóm và ô tìm', a => {
+    const bar = a.$('.g-cats'), inp = a.$('#gSearch'), n = a.w.document.querySelectorAll('.g-item').length;
+    a.click('[data-gcat="Rau"]'); ok(a.$('[data-gcat="Rau"]').classList.contains('active')); ok(a.w.document.querySelectorAll('.g-item').length < n);
+    a.click('#phoneRoot [data-inc]'); eq(a.$('#gCartBar .n').textContent, '1'); a.click('#phoneRoot [data-dec]'); ok(!a.$('#gCartBar'));
+    a.click('[data-gcat="Tất cả"]'); inp.value = 'ngo chien'; inp.dispatchEvent(new a.w.Event('input')); ok(/Ngô chiên/.test(a.$('#gList').textContent));
+    ok(a.$('.g-cats') === bar && a.$('#gSearch') === inp, 'đã vẽ lại');
+  }, QR1);
+  await test('Khách QR: gửi đơn xong về menu thấy đúng số đơn, chỉ hiện 1 thông báo', a => {
+    a.click('#phoneRoot [data-inc]'); a.click('#gCartBar'); a.click('#gPlace'); a.click('#gCall2'); eq(a.$('#toastRoot').children.length, 1);
+    a.click('#gBackMenu'); ok(/\(1\)/.test(a.$('#gMyOrders').textContent)); ok(!a.$('#gCartBar'));
+  }, QR1);
+  await test('Nhân viên: danh sách và chấm công là hai tab riêng; công, lương theo đúng tháng của ngày chấm', a => {
+    a.ev('HB.staff=[{id:"NV08",name:"Admin Test",role:"Quản lý",phone:"0909999999",pin:"4321",dayWage:200000,allow:100000}]'); a.ev('HB.attend=[]');
+    a.ev('go')('nhanvien'); ok(a.$('[data-sedit]') && a.$('#staffAdd')); ok(!a.$('[data-att]'), 'chấm công còn lẫn trong danh sách');
+    a.click('[data-stab="cong"]'); ok(a.$('[data-att]')); ok(!a.$('[data-sedit]'));
+    a.ev('attDate="2026-12-01"'); a.ev('rNhanVien()'); a.click('[data-att="NV08|nua"]'); ok(/200\.000/.test(a.$('.att-row').textContent), a.$('.att-row').textContent);
+    a.click('[data-day="-1"]'); eq(a.$('#attDate').value, '2026-11-30'); ok(!a.$('.att-row .active')); ok(/100\.000/.test(a.$('.att-row').textContent));
+    a.click('[data-day="1"]'); ok(a.$('[data-att="NV08|nua"]').classList.contains('active'), 'mất dữ liệu đã chấm');
+  });
   await test('Menu trái đủ mọi mục, mỗi mục đúng một lần', a => {
     eq([...a.w.document.querySelectorAll('#sideNav [data-go]')].map(b => b.dataset.go).sort(), a.ev('VIEWS.map(v => v.k)').slice().sort());
   });
