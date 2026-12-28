@@ -314,6 +314,19 @@ const add = (a, tid, mid, n) => { a.ev('staffAddItems')(tid); for(let i = 0; i <
     a.srv.orders = []; a.srv.details = []; add(a, 'B02', 'M45', 1); await poll(); await poll(); eq(a.ev('tableDue("B01")'), 0); ok(a.ev('tableDue("B02")') > 0);
   });
 
+  await test('In từ điện thoại: khai báo đúng khổ giấy từng phiếu; máy tính không bị ép khổ', a => {
+    a.srv.orders = [row('DH1', 'B01'), row('DH2', 'B01')]; a.srv.details = [det('DH1', 'M45', 1), det('DH2', 'M46', 1)]; a.merge();
+    const rule = () => a.$('#pageRule').textContent, go = () => { a.ev('printKitchen')(['DH1', 'DH2'], true); return rule(); };
+    ok(!/size/.test(go()), 'máy tính bị đổi khổ');
+    a.w.matchMedia = q => ({matches: /coarse/.test(q)}); a.ev('posPaper=58');
+    eq((go().match(/size:58mm \d+mm/g) || []).length, 2); ok(!/auto/.test(rule())); eq(a.$('#posArea').style.display, '');
+    a.ev('printTestSlip')(true); ok(/size:58mm \d+mm/.test(rule())); eq(a.w.prints, 3);
+  });
+  await test('In trong Zalo: báo mở bằng Chrome, không im lặng', a => {
+    Object.defineProperty(a.w.navigator, 'userAgent', {value: 'Mozilla/5.0 (Linux; Android 14; wv) Zalo', configurable: true});
+    a.ev('printTestSlip')(false); ok(/Chrome/.test(a.$('#toastRoot').textContent));
+  });
+
   /* --- GIAO DIỆN --- */
   await test('Xem thử phía khách: màn nào cũng có nút quay về quản lý, phím Esc cũng thoát', a => {
     const open = () => a.$('#guestView').classList.contains('open');

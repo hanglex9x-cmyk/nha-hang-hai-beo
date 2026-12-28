@@ -331,6 +331,7 @@
 
       /* ---------- Phiếu máy POS (khổ nhiệt 80mm / 58mm) ---------- */
       #posArea{display:none}
+      #posArea .pos{padding:3mm 1mm 5mm}
       .pos{font-family:"Courier New",Courier,monospace; color:#000; background:#fff; font-size:12.5px; line-height:1.5; margin:0 auto}
       .pos.w58{font-size:11px; line-height:1.45}
       .pos .pc{text-align:center}
@@ -339,17 +340,22 @@
       .pos .ttl{font-size:14.5px; font-weight:700; letter-spacing:.02em}
       .pos .phr{border-top:1.5px dashed #000; margin:6px 0}
       .pos .pr{display:flex; justify-content:space-between; gap:8px}
-      .pos .pr span:last-child{white-space:nowrap; font-weight:700}
+      .pos .pr span{overflow-wrap:break-word}
+      .pos .pr span:last-child{font-weight:700}
+      .pos .pr span:last-child:not(:first-child){text-align:right; margin-left:auto}
+      .pos .hd{flex-wrap:wrap; gap:0 8px}
+      .pos .hd span,.pos .tot span{white-space:nowrap}
+      /* Điện thoại Android thay Courier New bằng phông thiếu dấu tiếng Việt: dùng phông của app. */
+      @media(pointer:coarse){ .pos{font-family:"Be Vietnam Pro",Arial,sans-serif} }
       .pos .pn{font-size:11px; padding-left:16px}
       .pos .tot{font-size:16px; font-weight:700; border-top:1.5px solid #000; margin-top:5px; padding-top:5px}
-      .pos.w58 .tot{font-size:13.5px}
+      .pos.w58 .tot{font-size:12.5px; flex-wrap:wrap; gap:0 4px}
       .pos-screen{padding:14px 12px 18px; border-radius:6px; box-shadow:var(--shadow)}
       @media print{
         @page{margin:0}
         html,body{background:#fff !important}
         body>*:not(#posArea){display:none !important}
         #posArea{display:block !important}
-        #posArea .pos{padding:3mm 1mm 5mm}
       }
 
       /* Toast */
@@ -1598,7 +1604,7 @@
           '<div class="pc">ĐT: ' + esc(SHOP.phone) + '</div>' +
           '<div class="phr"></div>' +
           '<div class="pc ttl">HÓA ĐƠN TÍNH TIỀN</div>' +
-          '<div class="pr"><span>Số: ' + bill.id + '</span><span>' + banLabel(bill.table) + '</span></div>' +
+          '<div class="pr hd"><span>Số: ' + bill.id + '</span><span>' + banLabel(bill.table) + '</span></div>' +
           '<div class="pr"><span>' + timeStr(bill.at) + '</span><span>' + new Date(bill.at).toLocaleDateString('vi-VN') + '</span></div>' +
           (bill.code ? '<div class="pr"><span>Mã đơn</span><span>' + bill.code + '</span></div>' : '') +
           (bill.chan ? '<div class="pr"><span>Kênh</span><span>' + bill.chan + '</span></div>' : '') +
@@ -1621,6 +1627,27 @@
           (SHOP.wifi ? '<div class="pc">WiFi: ' + esc(SHOP.wifi) + '</div>' : '') +
         '</div>';
     }
+    /* Khổ trang in. "80mm auto" không hợp lệ nên trình duyệt bỏ qua, phiếu ra trang A4/Letter.
+       Điện thoại: đo từng phiếu rồi khai báo đúng rộng x cao. Máy tính giữ như cũ, khổ giấy do trình điều khiển máy in quyết định. */
+    function posPage(){
+      let css = '@page{margin:0}';
+      if(window.matchMedia && matchMedia('(pointer:coarse)').matches){
+        const area = $('#posArea');
+        area.style.cssText = 'display:block;position:absolute;left:0;top:0;visibility:hidden';
+        [...area.children].forEach((el, i) => {
+          const h = Math.max(posPaper + 5, Math.ceil(el.getBoundingClientRect().height * 25.4 / 96) + 4); // cao hơn rộng để máy in không xoay ngang
+          el.style.page = 'slip' + i;
+          css += '@page slip' + i + '{size:' + posPaper + 'mm ' + h + 'mm;margin:0}';
+        });
+        area.style.cssText = '';
+      }
+      $('#pageRule').textContent = '@media print{' + css + '}';
+    }
+    /* Trình duyệt nằm trong Zalo, Facebook không có hộp in: bấm in không có gì xảy ra. */
+    function posPrint(){
+      if(typeof window.print !== 'function' || /Zalo|FBAN|FBAV|Instagram|; wv\)/.test(navigator.userAgent)) toast('Trình duyệt này không in được. Mở app bằng Chrome (Android) hoặc Safari (iPhone) rồi in lại', true);
+      window.print();
+    }
     function printTestSlip(isBill){
       const now = new Date();
       if(isBill){
@@ -1629,13 +1656,13 @@
         fillPOS(bill, os, MENU[0].price, MENU[0].price);
       } else {
         $('#posArea').innerHTML = '<div class="pos' + (posPaper === 58 ? ' w58' : '') + '" style="width:' + (posPaper === 58 ? '48mm' : '72mm') + '"><div class="pc ttl">PHIẾU BẾP · IN THỬ</div><div class="pr"><span>Tầng 1 – 01</span><span>TEST</span></div><div class="pr"><span>' + timeStr(now.getTime()) + ' · ' + now.toLocaleDateString('vi-VN') + '</span><span>Tại quán</span></div><div class="phr"></div><div class="pr"><span>1 x ' + esc(MENU[0].name) + '</span></div><div class="pn">(phiếu in thử từ điện thoại)</div><div class="phr"></div><div class="pc">' + esc(SHOP.name) + '</div></div>';
-        $('#pageRule').textContent = '@media print{@page{size:' + posPaper + 'mm auto;margin:0}}';
+        posPage();
       }
-      window.print();
+      posPrint();
     }
     function fillPOS(bill, os, sub, total){
       $('#posArea').innerHTML = posReceiptHTML(bill, os, sub, total, false);
-      $('#pageRule').textContent = '@media print{@page{size:' + posPaper + 'mm auto;margin:0}}';
+      posPage();
     }
     function showPOS(bill, os, sub, total){
       fillPOS(bill, os, sub, total);
@@ -1649,7 +1676,7 @@
           '<div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:9px"><button class="btn btn-ghost" id="dlPos">Tải phiếu (.txt)</button><button class="btn btn-ghost" id="backBill">Quay lại hóa đơn</button></div>' +
         '</div>');
       $$('#modalRoot [data-paper]').forEach(b => b.addEventListener('click', () => { setPosPaper(+b.dataset.paper); showPOS(bill, os, sub, total); }));
-      $('#printPos').addEventListener('click', () => { fillPOS(bill, os, sub, total); window.print(); });
+      $('#printPos').addEventListener('click', () => { fillPOS(bill, os, sub, total); posPrint(); });
       $('#dlPos').addEventListener('click', () => downloadBill(bill, os, sub, total));
       $('#backBill').addEventListener('click', () => showReceipt(bill, os, sub, total));
     }
@@ -2796,7 +2823,7 @@
        mỗi lượt poll đối chiếu Sheet, chưa thấy đơn (hoặc thiếu món/chưa thanh toán) thì
        TỰ GỬI LẠI sau 8 giây, lặp tới khi Sheet xác nhận. Hộp thư lưu localStorage nên
        tải lại trang giữa chừng vẫn gửi tiếp. saveorder/payorder phía Sheet đều idempotent. */
-    const HB_BUILD = '20261228-1600';
+    const HB_BUILD = '20261228-1700';
     let HB_OUTBOX = {};
     try { HB_OUTBOX = JSON.parse(localStorage.getItem('haibeo_outbox') || '{}') || {}; } catch(e){ HB_OUTBOX = {}; }
     function hbOutboxSave(){ try { localStorage.setItem('haibeo_outbox', JSON.stringify(HB_OUTBOX)); } catch(e){ hbStoreWarn(); } }
@@ -3347,10 +3374,10 @@
         const o = x.o;
         const isExtra = !forceAll && (o.items.some(it => (it.printedQty || 0) > 0) || ordersOfTable(o.table).some(y => y.at < o.at));
         const rows = x.fresh.map(f => '<div class="pr"><span>' + f.n + ' x ' + esc(menuById(f.it.mid).name) + '</span></div>' + (f.it.note ? '<div class="pn">(' + esc(f.it.note) + ')</div>' : '')).join('');
-        return '<div class="pos' + (posPaper === 58 ? ' w58' : '') + '" style="width:' + (posPaper === 58 ? '48mm' : '72mm') + (i ? ';page-break-before:always' : '') + '"><div class="pc ttl">PHIẾU BẾP' + (isExtra ? ' · MÓN GỌI THÊM' : '') + '</div><div class="pr"><span>' + banLabel(o.table) + '</span><span>' + o.id + '</span></div><div class="pr"><span>' + timeStr(o.at) + ' · ' + new Date(o.at).toLocaleDateString('vi-VN') + '</span><span>' + chanOf(o) + '</span></div><div class="phr"></div>' + rows + (o.note ? '<div class="phr"></div><div class="pn">Ghi chú cả đơn: ' + esc(o.note) + '</div>' : '') + '<div class="phr"></div><div class="pc">' + esc(SHOP.name) + '</div></div>';
+        return '<div class="pos' + (posPaper === 58 ? ' w58' : '') + '" style="width:' + (posPaper === 58 ? '48mm' : '72mm') + (i ? ';page-break-before:always' : '') + '"><div class="pc ttl">PHIẾU BẾP' + (isExtra ? ' · MÓN GỌI THÊM' : '') + '</div><div class="pr hd"><span>' + banLabel(o.table) + '</span><span>' + o.id + '</span></div><div class="pr"><span>' + timeStr(o.at) + ' · ' + new Date(o.at).toLocaleDateString('vi-VN') + '</span><span>' + chanOf(o) + '</span></div><div class="phr"></div>' + rows + (o.note ? '<div class="phr"></div><div class="pn">Ghi chú cả đơn: ' + esc(o.note) + '</div>' : '') + '<div class="phr"></div><div class="pc">' + esc(SHOP.name) + '</div></div>';
       }).join('');
-      $('#pageRule').textContent = '@media print{@page{size:' + posPaper + 'mm auto;margin:0}}';
-      window.print();
+      posPage();
+      posPrint();
       if(forceAll) return true; // in lại bản đã in: không có gì để đánh dấu
       openSheet('<div style="text-align:center;padding:8px 0 2px"><div class="big" style="font-size:19px;font-weight:800">Phiếu bếp đã ra giấy chưa?</div><p style="color:var(--muted);font-size:13.5px;margin:8px 0 0">Chưa ra giấy thì món vẫn được giữ lại để in lần sau.</p></div>' +
         '<div class="sheet-actions"><button class="btn btn-brand" style="width:100%" id="kpOk">Đã ra giấy</button><div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:9px"><button class="btn btn-ghost" id="kpAgain">In lại</button><button class="btn btn-ghost" data-close="1">Để in sau</button></div></div>');
