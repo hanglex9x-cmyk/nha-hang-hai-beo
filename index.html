@@ -2562,7 +2562,7 @@
     function attOf(sid, ym){ return HB.attend.filter(a => a.sid === sid && a.date.slice(0, 7) === ym).reduce((s, a) => s + (a.st === 'lam' ? 1 : a.st === 'nua' ? 0.5 : 0), 0); }
     function rNhanVien(){
       const ym = monthStr();
-      const rows = HB.staff.map(s => { const days = attOf(s.id, ym); const sal = Math.round(days * s.dayWage) + s.allow; return '<tr><td><b>' + esc(s.name) + '</b><div style="color:var(--muted);font-size:12.5px">' + s.id + '</div></td><td><span class="chip brand">' + esc(s.role) + '</span></td><td><div style="font-weight:700">' + esc(s.phone || '—') + '</div><div style="color:var(--muted);font-size:12.5px">PIN: ' + esc(s.pin || '1234') + '</div></td><td class="num">' + fmt(s.dayWage) + '</td><td class="num">' + fmt(s.allow) + '</td><td class="num"><b>' + days + '</b> công</td><td class="num"><b>' + fmt(sal) + '</b></td><td class="num"><button class="btn btn-ghost btn-sm" data-sedit="' + s.id + '">Sửa</button> <button class="btn btn-ghost btn-sm" style="color:var(--red)" data-sdel="' + s.id + '">Xóa</button></td></tr>'; }).join('');
+      const rows = HB.staff.map(s => { const days = attOf(s.id, ym); const sal = Math.round(days * s.dayWage) + s.allow; return '<tr><td><b>' + esc(s.name) + '</b><div style="color:var(--muted);font-size:12.5px">' + s.id + '</div></td><td><span class="chip brand">' + esc(s.role) + '</span></td><td><div style="font-weight:700">' + esc(s.phone || '—') + '</div><div style="color:var(--muted);font-size:12.5px">PIN: ' + (hbNewApi() ? '••••' : esc(s.pin || '1234')) + '</div></td><td class="num">' + fmt(s.dayWage) + '</td><td class="num">' + fmt(s.allow) + '</td><td class="num"><b>' + days + '</b> công</td><td class="num"><b>' + fmt(sal) + '</b></td><td class="num"><button class="btn btn-ghost btn-sm" data-sedit="' + s.id + '">Sửa</button> <button class="btn btn-ghost btn-sm" style="color:var(--red)" data-sdel="' + s.id + '">Xóa</button></td></tr>'; }).join('');
       const totSal = HB.staff.reduce((s, x) => s + Math.round(attOf(x.id, ym) * x.dayWage) + x.allow, 0);
       const attRows = HB.staff.map(s => {
         const cur = (HB.attend.find(a => a.sid === s.id && a.date === attDate) || {}).st || '';
@@ -2597,13 +2597,15 @@
         '<div class="field"><label>Họ tên</label><input id="sfName" value="' + esc(s ? s.name : '') + '" placeholder="Ví dụ: Bạn Hoa"></div>' +
         '<div class="field"><label>Vai trò</label><select id="sfRole">' + roles.map(r => '<option' + (s && s.role === r ? ' selected' : '') + '>' + r + '</option>').join('') + '</select></div>' +
         '<div class="field"><label>Số điện thoại (dùng đăng nhập)</label><input id="sfPhone" inputmode="numeric" value="' + esc(s ? (s.phone || '') : '') + '" placeholder="09xx xxx xxx"></div>' +
-        '<div class="field"><label>PIN đăng nhập</label><input id="sfPin" inputmode="numeric" value="' + esc(s ? (s.pin || '1234') : '1234') + '" placeholder="4 số"></div>' +
+        '<div class="field"><label>PIN đăng nhập</label><input id="sfPin" inputmode="numeric" value="' + (hbNewApi() ? '' : esc(s ? (s.pin || '1234') : '1234')) + '" placeholder="' + (hbNewApi() && s ? 'Để trống nếu giữ PIN cũ' : '4 đến 8 số') + '"></div>' +
         '<div class="field"><label>Lương / ngày công (đ)</label><input id="sfWage" type="number" min="0" value="' + (s ? s.dayWage : 220000) + '"></div>' +
         '<div class="field"><label>Phụ cấp / tháng (đ)</label><input id="sfAllow" type="number" min="0" value="' + (s ? s.allow : 500000) + '"></div>' +
         '<div class="sheet-actions"><button class="btn btn-brand" style="width:100%" id="sfSave">Lưu nhân viên</button></div>');
       $('#sfSave').addEventListener('click', () => {
         const name = $('#sfName').value.trim(); if(!name){ toast('Nhập họ tên nhân viên', true); return; }
-        const data = {name, role: $('#sfRole').value, dayWage: parseInt($('#sfWage').value, 10) || 0, allow: parseInt($('#sfAllow').value, 10) || 0, phone: $('#sfPhone').value.trim(), pin: $('#sfPin').value.trim() || '1234'};
+        const data = {name, role: $('#sfRole').value, dayWage: parseInt($('#sfWage').value, 10) || 0, allow: parseInt($('#sfAllow').value, 10) || 0, phone: $('#sfPhone').value.trim(), pin: $('#sfPin').value.trim() || (hbNewApi() ? undefined : '1234')};
+        if(hbNewApi() && (data.pin ? !/^\d{4,8}$/.test(data.pin) : !s)){ toast('PIN cần 4 đến 8 chữ số', true); return; }
+        if(!data.phone){ toast('Nhập số điện thoại để đăng nhập', true); return; }
         let obj = s;
         if(s) Object.assign(s, data); else { obj = Object.assign({id: 'NV' + String(HB.seq.staff++).padStart(2, '0')}, data); HB.staff.push(obj); }
         obj._dirty = 1; hbSave(); hbStaffPush(obj); closeModal(); renderAll(); toast('Đã lưu nhân viên ' + name + ' — tài khoản đã đồng bộ lên Google Sheet, nhân viên mở app trên máy của mình (tải lại trang) là đăng nhập được');
@@ -2618,7 +2620,7 @@
        chưa có thì lưu LocalStorage của máy này (bản demo), không để đơn chỉ nằm trong bộ nhớ trang. */
     const NOTE_CHIPS = ['Ít đá', 'Không hành', 'Ít đường', 'Cay vừa', 'Không cay'];
     let HB_LOG = [];
-    try { HB_LOG = JSON.parse(localStorage.getItem('haibeo_orders') || '[]'); } catch(e){}
+    try { HB_LOG = JSON.parse(localStorage.getItem('haibeo_orders') || '[]').filter(x => x.action !== 'savestaff'); } catch(e){}
     /* Chuẩn hóa 1 đơn frontend → shape backend Code.gs (saveOrder_) chờ:
        {id, ban, channel, customerId, total (đã gồm VAT — khớp số khách trả), costTotal,
         note, createdAt ISO, items:[{menuId, name, qty, price, cost, note, st}]}.
@@ -2638,7 +2640,7 @@
        mỗi lượt poll đối chiếu Sheet, chưa thấy đơn (hoặc thiếu món/chưa thanh toán) thì
        TỰ GỬI LẠI sau 8 giây, lặp tới khi Sheet xác nhận. Hộp thư lưu localStorage nên
        tải lại trang giữa chừng vẫn gửi tiếp. saveorder/payorder phía Sheet đều idempotent. */
-    const HB_BUILD = '20261228-1030';
+    const HB_BUILD = '20261228-1200';
     let HB_OUTBOX = {};
     try { HB_OUTBOX = JSON.parse(localStorage.getItem('haibeo_outbox') || '{}') || {}; } catch(e){ HB_OUTBOX = {}; }
     function hbOutboxSave(){ try { localStorage.setItem('haibeo_outbox', JSON.stringify(HB_OUTBOX)); } catch(e){ hbStoreWarn(); } }
@@ -2647,16 +2649,88 @@
       HB_OUTBOX[key] = Object.assign({}, entry, {since: old ? old.since : Date.now(), lastTry: Date.now(), warned: old ? old.warned : false});
       hbOutboxSave();
     }
+    /* PHIÊN ĐĂNG NHẬP: từ backend bản 14, máy chủ kiểm SĐT + PIN và cấp mã phiên; app chỉ giữ mã phiên
+       đó. HB_API_VER lấy từ action 'config'; backend cũ không có số này thì app chạy như trước. */
+    let HB_TOKEN = '', HB_API_VER = 0, hbRelogin = false;
+    try { HB_TOKEN = localStorage.getItem('haibeo_token') || ''; HB_API_VER = Number(localStorage.getItem('haibeo_api_ver')) || 0; } catch(e){}
+    const hbNewApi = () => HB_API_VER >= 14;
+    function hbNoteApi(r){ if(r && r.api > HB_API_VER){ HB_API_VER = r.api; try { localStorage.setItem('haibeo_api_ver', String(HB_API_VER)); } catch(e){} } }
+    function hbSetToken(t){ HB_TOKEN = t || ''; try { if(t) localStorage.setItem('haibeo_token', t); else localStorage.removeItem('haibeo_token'); } catch(e){} }
+    /* text/plain để trình duyệt gửi thẳng, không hỏi trước (Apps Script không trả lời OPTIONS). */
+    function hbPost(action, payload, ms){
+      const used = QR_GUEST ? '' : HB_TOKEN; // điện thoại nhân viên quét QR bàn vẫn là khách
+      const ctl = (ms && typeof AbortController !== 'undefined') ? new AbortController() : null;
+      const timer = ctl ? setTimeout(() => ctl.abort(), ms) : null;
+      const opt = {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(Object.assign({}, payload, {action}, used ? {token: used} : {}))};
+      if(ctl) opt.signal = ctl.signal;
+      return fetch(SHOP.apiUrl, opt).then(r => r.json()).then(r => { if(timer) clearTimeout(timer); hbNoteApi(r); if(r && r.auth && used === HB_TOKEN) hbAuthLost(); return r; }, e => { if(timer) clearTimeout(timer); throw e; });
+    }
+    /* Máy chủ báo chưa đăng nhập / phiên hết hạn: máy còn thông tin từ bản cũ thì tự đăng nhập lại 1 lần,
+       không thì về cổng đăng nhập. Đơn chờ gửi vẫn nằm trong máy và gửi tiếp sau khi đăng nhập. */
+    function hbAuthLost(){
+      if(QR_GUEST || hbRelogin || !CUR_USER) return;
+      hbSetToken('');
+      const me = CUR_USER;
+      const kick = () => { if(CUR_USER !== me) return; hbLogout(); const e = $('#gateErr'); if(e){ e.textContent = 'Phiên đăng nhập đã hết hạn, đăng nhập lại giúp em. Đơn chưa gửi vẫn được giữ trên máy này.'; e.style.display = 'block'; } };
+      if(!me.pin || !me.phone){ kick(); return; }
+      hbRelogin = true;
+      hbLogin(me.phone, me.pin).then(r => { hbRelogin = false; if(r.ok){ if(CUR_USER === me) CUR_USER = r.user; hbPullStaff(); hbPoll(); } else if(!r.net) kick(); });
+    }
+    /* Trả về {ok, user} hoặc {ok:false, msg, net}. net = không liên lạc được máy chủ. */
+    function hbLogin(phone, pin){
+      const NET = {ok: false, net: true, msg: 'Chưa kết nối được hệ thống, kiểm tra mạng rồi bấm đăng nhập lại.'};
+      const BAD = {ok: false, msg: 'Sai số điện thoại hoặc PIN — kiểm tra lại, hoặc nhờ Quản lý kiểm tra tài khoản trong mục Nhân viên.'};
+      return (hbNewApi() ? Promise.resolve() : hbApiGet('config').then(hbNoteApi, () => {})).then(() => {
+        if(!hbNewApi()){
+          const find = () => HB.staff.find(x => x.phone === phone && x.pin === pin);
+          const s = find(); if(s) return {ok: true, user: s};
+          return hbPullStaff().then(() => { const s2 = find(); return s2 ? {ok: true, user: s2} : HB.staff.length ? BAD : NET; });
+        }
+        return hbPost('login', {phone, pin}, 30000).then(r => {
+          if(!r || !r.ok || !r.token) return r && r.locked ? {ok: false, msg: 'Nhập sai PIN quá nhiều lần, thử lại sau 15 phút.'} : r && r.badlogin ? BAD : NET;
+          hbSetToken(r.token);
+          const old = HB.staff.find(s => s.id === r.user.id) || {dayWage: 0, allow: 0};
+          const user = Object.assign({}, old, r.user);
+          HB.staff = HB.staff.filter(s => s.id !== user.id).concat(user);
+          HB.staff.forEach(s => { if(!s._dirty) delete s.pin; });
+          hbSave();
+          return {ok: true, user};
+        }, () => NET);
+      });
+    }
     function hbSendRaw(action, payload){
       if(!SHOP.apiUrl) return;
-      const rec = Object.assign({action, at: Date.now(), by: (typeof CUR_USER !== 'undefined' && CUR_USER) ? CUR_USER.name : ''}, payload || {});
-      let wire = rec;
-      if(action === 'saveorder' && rec.order) wire = Object.assign({}, rec, {order: hbWireOrder(rec.order)});
-      try { fetch(SHOP.apiUrl, {method: 'POST', mode: 'no-cors', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(wire)}); } catch(e){}
+      const rec = Object.assign({at: Date.now(), by: (typeof CUR_USER !== 'undefined' && CUR_USER) ? CUR_USER.name : ''}, payload || {});
+      if(action === 'saveorder' && rec.order) rec.order = hbWireOrder(rec.order);
+      try { hbPost(action, rec).then(r => hbOnReply(action, payload || {}, r)).catch(() => {}); } catch(e){}
+    }
+    function hbOnReply(action, payload, r){
+      if(!r) return;
+      if(action === 'savestaff' && (r.ok || r.reject)){
+        const s = HB.staff.find(x => x.id === payload.row.Ma);
+        if(s){ delete s._dirty; if(hbNewApi()) delete s.pin; hbSave(); }
+        if(r.reject){ toast('Chưa lưu được nhân viên: ' + esc(r.error), true); hbPullStaff(); }
+        return;
+      }
+      if(action === 'payorder' && r.already){
+        const e = HB_OUTBOX['pay:' + (payload.orders || []).join(',')];
+        if(e && !e.tries) toast('Bàn này đã được thu tiền ở máy khác. Kiểm tra lại để không thu 2 lần.', true);
+        return;
+      }
+      if(r.denied){ toast('Vai của bạn không được làm việc này, dữ liệu chưa lưu lên hệ thống. Báo Quản lý.', true); return; }
+      if(r.reject && action === 'saveorder'){
+        const id = payload.order.id;
+        if(QR_GUEST){
+          delete HB_OUTBOX['save:' + id]; hbOutboxSave();
+          const i = ORDERS.findIndex(o => o.id === id); if(i >= 0) ORDERS.splice(i, 1);
+          if(guestActive()) renderGuest();
+          toast('Đơn chưa gửi được, anh/chị gọi nhân viên giúp quán nhé', true);
+        } else toast('Hệ thống không nhận đơn ' + esc(id) + ': ' + esc(r.error), true);
+      }
     }
     function hbApi(action, payload){
       const rec = Object.assign({action, at: Date.now(), by: (typeof CUR_USER !== 'undefined' && CUR_USER) ? CUR_USER.name : ''}, payload || {});
-      HB_LOG.push(rec);
+      if(action !== 'savestaff') HB_LOG.push(rec); // nhật ký trên máy không giữ thông tin tài khoản
       try { localStorage.setItem('haibeo_orders', JSON.stringify(HB_LOG.slice(-300))); } catch(e){}
       if(action === 'saveorder' && payload && payload.order && !payload.order.paid){
         hbOutboxAdd('save:' + payload.order.id, {kind: 'save', order: JSON.parse(JSON.stringify(payload.order))});
@@ -2774,7 +2848,7 @@
       const watching = gScreen === 'orders' && HB_GUEST_ORDERS.length && !document.hidden;
       if(!SHOP.apiUrl || hbGuestBusy || !(hbGuestPending() || watching)){ hbGuestSchedule(); return; }
       hbGuestBusy = true; hbGuestTries++;
-      hbApiGet('poll', {}).then(r => {
+      (hbNewApi() ? hbPost('guestpoll', {ids: Object.keys(mine).concat(Object.values(HB_OUTBOX).filter(e => e.kind === 'save').map(e => e.order.id))}, 12000) : hbApiGet('poll', {})).then(r => {
         if(!r || !r.ok) return;
         hbOutboxCheck(r);
         /* Chỉ lấy đơn của chính máy này, không đưa đơn/lời gọi của bàn khác vào máy khách. */
@@ -2794,7 +2868,7 @@
        ngay lên Sheet (savestaff), xóa thì delstaff, và mọi máy tự kéo danh sách tài khoản từ
        Sheet về khi mở app + mỗi 60 giây → tạo ở máy này, máy khác đăng nhập được. */
     function hbStaffRow(s){
-      return {Ma: s.id, HoTen: s.name, VaiTro: s.role, LuongNgay: s.dayWage || 0, PhuCapThang: s.allow || 0, PIN: "'" + (s.pin || '1234'), SDT: "'" + (s.phone || '')};
+      return {Ma: s.id, HoTen: s.name, VaiTro: s.role, LuongNgay: s.dayWage || 0, PhuCapThang: s.allow || 0, PIN: s.pin ? "'" + s.pin : (hbNewApi() ? '' : "'1234"), SDT: "'" + (s.phone || '')};
     }
     function hbStaffPush(s){ if(s) hbApi('savestaff', {row: hbStaffRow(s)}); }
     let hbStaffPullBusy = false;
@@ -2803,6 +2877,7 @@
     function hbPullMenuConfig(){
       if(!SHOP.apiUrl || typeof fetch !== 'function') return Promise.resolve(false);
       return hbApiGet('config').then(r => {
+        if(hbNewApi() && CUR_USER && !HB_TOKEN) hbAuthLost(); // backend vừa lên bản mới: đổi sang phiên đăng nhập
         if(!r || !r.ok || !Array.isArray(r.config)) return false;
         const kv = {}; r.config.forEach(row => { if(row.Khoa) kv[row.Khoa] = row.GiaTri; });
         if(kv.AppBuild && typeof HB_BUILD !== 'undefined' && String(kv.AppBuild) > HB_BUILD && !document.getElementById('hbUpdateBar')){
@@ -2845,8 +2920,9 @@
     }
     function hbPullStaff(){
       if(!SHOP.apiUrl || typeof fetch !== 'function') return Promise.resolve(false);
+      if(hbNewApi() && !HB_TOKEN) return Promise.resolve(false); // chưa đăng nhập thì máy chủ không trả danh sách
       if(hbStaffPullBusy) return hbStaffPullBusy; // đang tải thì chờ chung lượt đó, để đăng nhập không báo sai PIN oan
-      return hbStaffPullBusy = fetch(SHOP.apiUrl + '?action=getdata').then(r => r.json()).then(j => {
+      return hbStaffPullBusy = hbApiGet('getdata', {}, 30000).then(j => {
         hbStaffPullBusy = false;
         const rows = (j && j.data && j.data.staff) || [];
         if(!rows.length) return false;
@@ -2854,14 +2930,14 @@
           id: String(r.Ma), name: String(r.HoTen || r.Ma), role: String(r.VaiTro || 'Order'),
           phone: String(r.SDT == null ? '' : r.SDT).replace(/^'/, ''),
           dayWage: Number(r.LuongNgay) || 0, allow: Number(r.PhuCapThang) || 0,
-          pin: String(r.PIN == null || r.PIN === '' ? '1234' : r.PIN).replace(/^'/, '')
+          pin: r.PIN === undefined ? undefined : String(r.PIN == null || r.PIN === '' ? '1234' : r.PIN).replace(/^'/, '')
         }));
         /* Sheet là gốc. Chỉ đẩy ngược lên những tài khoản vừa tạo/sửa TRÊN MÁY NÀY mà Sheet chưa nhận
            (_dirty); đẩy mọi khác biệt sẽ làm tài khoản đã xóa sống lại và PIN đã đổi quay về PIN cũ. */
         sheetStaff.forEach(ss => { if(!ss.phone){ const loc = HB.staff.find(s => s.id === ss.id); if(loc && loc.phone) ss.phone = loc.phone; } }); // Sheet trống SĐT thì giữ SĐT máy này để còn đăng nhập được
         HB.staff.filter(s => s._dirty).forEach(loc => {
           const i = sheetStaff.findIndex(x => x.id === loc.id);
-          if(i >= 0 && ['name', 'role', 'phone', 'pin', 'dayWage', 'allow'].every(k => String(sheetStaff[i][k]) === String(loc[k] || (k === 'dayWage' || k === 'allow' ? 0 : '')))) return;
+          if(i >= 0 && sheetStaff[i].pin !== undefined && ['name', 'role', 'phone', 'pin', 'dayWage', 'allow'].every(k => String(sheetStaff[i][k]) === String(loc[k] || (k === 'dayWage' || k === 'allow' ? 0 : '')))) return;
           hbStaffPush(loc);
           if(i >= 0) sheetStaff[i] = loc; else sheetStaff.push(loc);
         });
@@ -2902,12 +2978,14 @@
       if(d.TrangThai && ST_RANK[d.TrangThai] !== undefined) return d.TrangThai;
       return (d.DaXong === true || d.DaXong === 'TRUE') ? 'xong' : null;
     }
-    function hbApiGet(action, params){
+    function hbApiGet(action, params, ms){
+      ms = ms || 12000;
+      if(HB_TOKEN && !QR_GUEST && action !== 'config') return hbPost(action, params, ms);
       const qs = Object.assign({action: action}, params || {});
       const url = SHOP.apiUrl + (SHOP.apiUrl.indexOf('?') >= 0 ? '&' : '?') + Object.keys(qs).map(k => encodeURIComponent(k) + '=' + encodeURIComponent(qs[k])).join('&');
       const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-      const timer = ctl ? setTimeout(() => ctl.abort(), 12000) : null;
-      return fetch(url, ctl ? {method: 'GET', signal: ctl.signal} : {method: 'GET'}).then(r => r.json()).then(j => { if(timer) clearTimeout(timer); return j; }, e => { if(timer) clearTimeout(timer); throw e; });
+      const timer = ctl ? setTimeout(() => ctl.abort(), ms) : null;
+      return fetch(url, ctl ? {method: 'GET', signal: ctl.signal} : {method: 'GET'}).then(r => r.json()).then(j => { if(timer) clearTimeout(timer); hbNoteApi(j); if(j && j.auth && !HB_TOKEN) hbAuthLost(); return j; }, e => { if(timer) clearTimeout(timer); throw e; });
     }
     const hbClean = v => String(v == null ? '' : v).replace(/[<>"'&`]/g, ''); // bỏ ký tự thẻ HTML trong dữ liệu nhận về
     /* Bếp bấm trạng thái / in phiếu mà rớt mạng thì Sheet thấp hơn máy này: gửi lại, tối đa 15 giây/lần. */
@@ -2963,6 +3041,18 @@
           if(before !== after){ local.items = srvItems; changed = true; }
         }
       });
+      /* Sheet luôn trả đủ đơn chưa thanh toán. Đơn từng thấy trên Sheet mà vắng 2 lượt liền thì đã bị
+         xóa hoặc đã thu từ lâu: bỏ khỏi máy này để bàn không treo nợ ảo. Đơn chờ gửi thì giữ. */
+      if(data.full){
+        const seen = {}; (data.orders || []).forEach(x => { seen[x.MaDon] = 1; });
+        for(let i = ORDERS.length - 1; i >= 0; i--){
+          const o = ORDERS[i];
+          if(seen[o.id]){ o.srv = 1; o.gone = 0; continue; }
+          if(o.paid || !o.srv || HB_OUTBOX['save:' + o.id] || hbPayPending(o.id)) continue;
+          o.gone = (o.gone || 0) + 1;
+          if(o.gone >= 2){ ORDERS.splice(i, 1); changed = true; }
+        }
+      }
       (data.calls || []).forEach(c => {
         if(!c.id || HB_SEEN_CALLS[c.id]) return;
         HB_SEEN_CALLS[c.id] = 1;
@@ -3006,7 +3096,7 @@
     function hbPoll(){
       if(!SHOP.apiUrl || guestActive() || hbPollBusy || !CUR_USER || document.hidden) return;
       hbPollBusy = true;
-      hbApiGet('poll', {since: HB_POLL_SINCE}).then(r => { if(r && r.ok){ hbOutboxCheck(r); hbMergeRemote(r); hbSyncUI('ok'); } else hbSyncUI('err'); }).catch(() => hbSyncUI('err')).then(() => { hbPollBusy = false; });
+      hbApiGet('poll', {since: HB_POLL_SINCE}).then(r => { if(r && r.ok){ hbOutboxCheck(r); hbMergeRemote(Object.assign({full: 1}, r)); hbSyncUI('ok'); } else hbSyncUI('err'); }).catch(() => hbSyncUI('err')).then(() => { hbPollBusy = false; });
     }
     (function hbPollLoop(){ setTimeout(() => { hbPoll(); hbPollLoop(); }, hbPollDelay()); })();
     setTimeout(hbPoll, 1500);
@@ -3014,7 +3104,6 @@
     hbOutboxRestore();
 
     /* ---- Đăng nhập nhân viên bằng SĐT + PIN, phân quyền ---- */
-    HB.staff.forEach((s, i) => { if(!s.phone) s.phone = '090100000' + (i + 1); if(!s.pin) s.pin = '1234'; });
     let CUR_USER = null; // Cổng đăng nhập bắt buộc (chốt 09/12): chưa đăng nhập = không vào được phía quản trị
     try { const uid = localStorage.getItem('haibeo_user'); const fu = HB.staff.find(s => s.id === uid); if(fu) CUR_USER = fu; } catch(e){}
     const ADMIN_VIEWS = ['baocao', 'thietlap', 'quan', 'soquy'];
@@ -3038,13 +3127,12 @@
         (CUR_USER ? '<button class="btn btn-ghost" style="width:100%;margin-top:8px;color:#DC2626" id="lgOut">Đăng xuất (' + esc(CUR_USER.name) + ')</button>' : ''));
       const lo = $('#lgOut'); if(lo) lo.addEventListener('click', hbLogout);
       $('#lgGo').addEventListener('click', () => {
-        const s = HB.staff.find(x => x.phone === $('#lgPhone').value.trim() && x.pin === $('#lgPin').value.trim());
-        if(!s){ toast('SĐT hoặc PIN chưa đúng', true); return; }
-        CUR_USER = s;
-        try { localStorage.setItem('haibeo_user', s.id); } catch(e){}
-        closeModal(); syncUserBtn(); renderNav();
-        if(!canView(curView)) go(firstView()); else renderView();
-        toast('Xin chào ' + s.name + ' · ' + s.role);
+        const btn = $('#lgGo'); btn.disabled = true;
+        hbLogin($('#lgPhone').value.trim(), $('#lgPin').value.trim()).then(r => {
+          btn.disabled = false;
+          if(!r.ok){ toast(r.msg, true); return; }
+          closeModal(); hbEnter(r.user);
+        });
       });
     }
     /* ---- Cổng đăng nhập bắt buộc: chưa có CUR_USER thì #app bị ẩn hẳn, chỉ hiện form đăng nhập.
@@ -3056,23 +3144,29 @@
       g.style.display = 'flex'; document.body.classList.add('hb-locked'); const a = $('#app'); if(a) a.style.visibility = 'hidden';
       const p = $('#gatePhone'); if(p) setTimeout(() => p.focus(), 60);
     }
-    function hbGateLogin(isRetry){
-      const s = HB.staff.find(x => x.phone === $('#gatePhone').value.trim() && x.pin === $('#gatePin').value.trim());
-      if(!s){
-        // Chưa thấy tài khoản: có thể máy này chưa kịp kéo danh sách user mới từ Sheet → kéo lại ĐÚNG 1 lần rồi thử lại.
-        if(!isRetry){ const e = $('#gateErr'); if(e){ e.textContent = 'Đang đồng bộ danh sách tài khoản từ hệ thống…'; e.style.display = 'block'; } hbPullStaff().then(() => hbGateLogin(true)); return; }
-        if(!HB.staff.length){ const e3 = $('#gateErr'); if(e3){ e3.textContent = 'Chưa tải được danh sách tài khoản, kiểm tra mạng rồi bấm đăng nhập lại.'; e3.style.display = 'block'; } return; }
-        const e2 = $('#gateErr'); if(e2) e2.textContent = 'Sai số điện thoại hoặc PIN — kiểm tra lại, hoặc nhờ Quản lý kiểm tra tài khoản trong mục Nhân viên.';
-        $('#gateErr').style.display = 'block'; return;
-      }
-      $('#gateErr').style.display = 'none';
-      CUR_USER = s;
-      try { localStorage.setItem('haibeo_user', s.id); } catch(e){}
-      syncUserBtn(); renderNav(); hbGateEval(); go(firstView());
-      toast('Xin chào ' + s.name + ' · ' + s.role);
+    function hbEnter(user){
+      CUR_USER = user;
+      try { localStorage.setItem('haibeo_user', user.id); } catch(e){}
+      syncUserBtn(); renderNav(); hbGateEval();
+      if(canView(curView)) renderView(); else go(firstView());
+      toast('Xin chào ' + esc(user.name) + ' · ' + esc(user.role));
+      if(hbNewApi()) hbPullStaff();
+      hbPoll();
+    }
+    let hbGateBusy = false;
+    function hbGateLogin(){
+      if(hbGateBusy) return;
+      const show = m => { const e = $('#gateErr'); if(e){ e.textContent = m; e.style.display = m ? 'block' : 'none'; } };
+      hbGateBusy = true; show('Đang đăng nhập…');
+      hbLogin($('#gatePhone').value.trim(), $('#gatePin').value.trim()).then(r => {
+        hbGateBusy = false;
+        if(!r.ok){ show(r.msg); return; }
+        show(''); $('#gatePin').value = '';
+        hbEnter(r.user); go(firstView());
+      });
     }
     function hbLogout(){
-      CUR_USER = null;
+      CUR_USER = null; hbSetToken('');
       try { localStorage.removeItem('haibeo_user'); } catch(e){}
       closeModal(); syncUserBtn(); hbGateEval();
     }
@@ -3499,7 +3593,7 @@
     go('tongquan');
     if(mh && TABLES.some(t => t.id === mh[1].toUpperCase())){ QR_GUEST = true; openGuest(mh[1].toUpperCase()); hbGuestSchedule(); window.addEventListener('online', hbGuestTick); }
     // Cổng đăng nhập bắt buộc: gắn nút + phím Enter, rồi xét cổng (khách QR bỏ qua nhờ QR_GUEST)
-    const gGo = $('#gateGo'); if(gGo) gGo.addEventListener('click', () => hbGateLogin(false));
+    const gGo = $('#gateGo'); if(gGo) gGo.addEventListener('click', () => hbGateLogin());
     const gPin = $('#gatePin'); if(gPin) gPin.addEventListener('keydown', e => { if(e.key === 'Enter') hbGateLogin(); });
     const gPh = $('#gatePhone'); if(gPh) gPh.addEventListener('keydown', e => { if(e.key === 'Enter'){ const p = $('#gatePin'); if(p) p.focus(); } });
     hbGateEval();

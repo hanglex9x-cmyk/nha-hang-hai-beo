@@ -11,6 +11,21 @@ let pass = 0; const fails = [];
 
 async function boot(opt = {}){
   const posts = [], gets = [], srv = {orders: [], details: [], calls: [], down: false, staff: opt.staff || STAFF, config: [], all: []};
+  /* Backend có đăng nhập phía máy chủ: opt.api = 14. srv.pins {SĐT: PIN}, srv.token = phiên còn hiệu lực, srv.reply = ép trả lời. */
+  srv.pins = {'0909999999': '4321'}; srv.token = 'T1';
+  const pub = () => srv.staff.map(x => ({Ma: x.Ma, HoTen: x.HoTen, VaiTro: x.VaiTro, SDT: x.SDT}));
+  const server14 = (b, url) => {
+    if(!b) return /action=config/.test(url) ? {ok: true, api: 14, config: srv.config} : {ok: false, auth: true, api: 14};
+    posts.push(b);
+    if(srv.reply[b.action]) return srv.reply[b.action];
+    if(b.action === 'login') return srv.pins[b.phone] === b.pin ? {ok: true, token: srv.token, user: {id: 'NV08', name: 'Admin Test', role: 'Quản lý', phone: b.phone}} : {ok: false, badlogin: true, api: 14};
+    if(b.action === 'guestpoll') return {ok: true, orders: srv.orders.filter(x => b.ids.includes(x.MaDon)), details: srv.details.filter(x => b.ids.includes(x.MaDon)), calls: []};
+    if(b.token ? b.token !== srv.token : !['saveorder', 'callstaff'].includes(b.action)) return {ok: false, auth: true, api: 14};
+    if(b.action === 'poll') return {ok: true, orders: srv.orders, details: srv.details, calls: srv.calls, serverTime: Date.now()};
+    if(b.action === 'getdata') return {ok: true, data: {staff: pub(), orders: srv.all}};
+    return {ok: true};
+  };
+  srv.reply = {};
   const errors = [], vc = new VirtualConsole(); vc.on('jsdomError', e => { if(!/not implemented/i.test(e.message)) errors.push(e.message); });
   const dom = new JSDOM(HTML, {url: 'https://app.test/' + (opt.hash || ''), runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w){
@@ -18,6 +33,7 @@ async function boot(opt = {}){
       w.scrollTo = () => {}; w.prints = 0; w.print = () => { w.prints++; };
       w.fetch = (url, o) => {
         if(srv.down) return Promise.reject(new Error('offline'));
+        if(opt.api) return Promise.resolve({json: async () => JSON.parse(JSON.stringify(server14(o && o.method === 'POST' ? JSON.parse(o.body) : null, url)))});
         if(o && o.method === 'POST'){ posts.push(JSON.parse(o.body)); return Promise.resolve({json: () => Promise.resolve({ok: true})}); }
         const a = /action=(\w+)/.exec(url)[1]; gets.push(a);
         const j = a === 'poll' ? {ok: true, orders: srv.orders, details: srv.details, calls: srv.calls, serverTime: Date.now()}
@@ -241,6 +257,43 @@ const add = (a, tid, mid, n) => { a.ev('staffAddItems')(tid); for(let i = 0; i <
     a.srv.orders = [Object.assign(row('DH1', 'B01<img src=x>'), {Kenh: '<img src=x>'})]; a.srv.details = [det('DH1', 'M45', 1)];
     a.srv.calls = [{id: 'C1', table: 'B01', at: Date.now(), kind: '<img id=bad src=x>'}]; a.merge();
     a.ev('go')('don'); a.click('#bellBtn'); ok(!a.$('#bad') && !a.$('#view-don img[src="x"]'), 'chèn được thẻ HTML');
+  });
+
+  /* --- ĐĂNG NHẬP PHÍA MÁY CHỦ (backend bản 14) --- */
+  const V14 = {api: 14}, idle = () => wait(30);
+  await test('Đăng nhập qua máy chủ: mọi lệnh ghi kèm mã phiên, máy không lưu PIN', async a => {
+    eq(a.ev('CUR_USER.id'), 'NV08'); add(a, 'B01', 'M45', 1); await idle();
+    eq(a.sent('saveorder').pop().token, 'T1'); ok(!/4321/.test(JSON.stringify(Object.entries(a.w.localStorage))), 'PIN còn trong máy');
+  }, V14);
+  await test('Sai PIN báo sai PIN, bị khóa tạm báo khóa, mất mạng báo mất mạng', async a => {
+    const go = async () => { a.$('#gatePhone').value = '0909999999'; a.$('#gatePin').value = '1'; a.click('#gateGo'); await idle(); return a.$('#gateErr').textContent; };
+    ok(/^Sai/.test(await go())); a.srv.reply.login = {ok: false, locked: true, api: 14}; ok(/15 phút/.test(await go())); a.srv.down = true; ok(/kết nối/.test(await go())); eq(a.ev('CUR_USER'), null);
+  }, {api: 14, noLogin: true});
+  await test('Phiên hết hạn: về cổng đăng nhập, đơn chờ còn nguyên', async a => {
+    a.srv.down = true; add(a, 'B01', 'M45', 1); await idle(); a.srv.down = false; a.srv.token = 'T2';
+    a.ev('hbPoll')(); await idle(); eq(a.ev('CUR_USER'), null); eq(Object.keys(a.ev('HB_OUTBOX')).length, 1);
+    a.$('#gatePhone').value = '0909999999'; a.$('#gatePin').value = '4321'; a.click('#gateGo'); await idle();
+    a.ev('Object.values(HB_OUTBOX).forEach(e=>e.lastTry=0)'); a.ev('hbPoll')(); await idle(); eq(a.sent('saveorder').pop().token, 'T2');
+  }, V14);
+  const cu = await boot(), luu = Object.fromEntries(Object.entries(cu.w.localStorage)); cu.close();
+  await test('Máy đang đăng nhập kiểu cũ tự chuyển sang phiên mới, không văng ra', async a => {
+    a.ev('hbPoll')(); await wait(80); eq([a.ev('CUR_USER && CUR_USER.id'), a.ev('HB_TOKEN')], ['NV08', 'T1']); ok(!/4321/.test(JSON.stringify(Object.entries(a.w.localStorage))));
+  }, {api: 14, noLogin: true, storage: luu});
+  await test('Sửa nhân viên không gõ PIN thì không gửi PIN mặc định; thêm mới bắt buộc có PIN', async a => {
+    await a.ev('hbPullStaff')(); a.ev('staffForm(HB.staff.find(s=>s.id==="NV08"))'); a.click('#sfSave'); await idle(); eq(a.sent('savestaff').pop().row.PIN, '');
+    const n = a.sent('savestaff').length; a.ev('staffForm(null)'); a.$('#sfName').value = 'X'; a.$('#sfPhone').value = '0911'; a.click('#sfSave'); await idle(); eq(a.sent('savestaff').length, n);
+  }, V14);
+  await test('Khách QR chỉ hỏi đơn của mình; đơn bị từ chối thì báo khách gọi nhân viên, không gửi lại mãi', async a => {
+    a.srv.reply.saveorder = {ok: false, reject: true, error: 'x'};
+    a.ev('gCart={M45:1}'); a.ev('openCart()'); a.click('#gPlace'); await idle();
+    eq(a.sent('poll').length + a.sent('getdata').length, 0); eq(Object.keys(a.ev('HB_OUTBOX')).length, 0); ok(/gọi nhân viên/.test(a.$('#toastRoot').textContent));
+  }, {api: 14, hash: '#ban=B01'});
+  await test('Không đủ quyền thì báo rõ, không im lặng', async a => { a.srv.reply.payorder = {ok: false, denied: true}; add(a, 'B01', 'M45', 1); a.ev('openPay')('B01'); a.click('#payConfirm'); await idle(); ok(/chưa lưu lên hệ thống/.test(a.$('#toastRoot').textContent)); }, V14);
+  await test('Đơn đã bị xóa trên hệ thống thì bàn không treo nợ ảo; đơn chờ gửi vẫn giữ', async a => {
+    const poll = async () => { a.ev('hbPoll')(); await idle(); };
+    await idle(); // chờ lượt poll ngay sau đăng nhập xong
+    a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', 'M45', 1)]; await poll(); eq(a.ev('tableDue("B01")'), 50000);
+    a.srv.orders = []; a.srv.details = []; add(a, 'B02', 'M45', 1); await poll(); await poll(); eq(a.ev('tableDue("B01")'), 0); ok(a.ev('tableDue("B02")') > 0);
   });
 
   /* --- PHIÊN BẢN --- */
