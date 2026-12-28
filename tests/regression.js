@@ -322,6 +322,12 @@ const add = (a, tid, mid, n) => { a.ev('staffAddItems')(tid); for(let i = 0; i <
     eq((go().match(/size:58mm \d+mm/g) || []).length, 2); ok(!/auto/.test(rule())); eq(a.$('#posArea').style.display, '');
     a.ev('printTestSlip')(true); ok(/size:58mm \d+mm/.test(rule())); eq(a.w.prints, 3);
   });
+  await test('Ghi chú món chỉ in trên phiếu bếp, không in trên hóa đơn', a => {
+    a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', 'M45', 1, 'cho', {GhiChu: 'không hành'})]; a.merge();
+    a.ev('printKitchen')(['DH1']); ok(/không hành/.test(a.$('#posArea').textContent), 'phiếu bếp mất ghi chú'); a.ev('closeModal')();
+    a.ev('openPay')('B01'); a.click('#payConfirm'); a.click('#posBtn');
+    ok(/HÓA ĐƠN/.test(a.$('#posArea').textContent)); ok(!/không hành/.test(a.$('#posArea').textContent + a.$('#modalRoot').textContent), 'hóa đơn còn ghi chú');
+  });
   await test('In trong Zalo: báo mở bằng Chrome, không im lặng', a => {
     Object.defineProperty(a.w.navigator, 'userAgent', {value: 'Mozilla/5.0 (Linux; Android 14; wv) Zalo', configurable: true});
     a.ev('printTestSlip')(false); ok(/Chrome/.test(a.$('#toastRoot').textContent));

@@ -1596,7 +1596,7 @@
     try { const pp = parseInt(localStorage.getItem('haibeo_pos_paper'), 10); if(pp === 58 || pp === 80) posPaper = pp; } catch(e){}
     function setPosPaper(v){ posPaper = v; try { localStorage.setItem('haibeo_pos_paper', String(v)); } catch(e){} }
     function posReceiptHTML(bill, os, sub, total, screen){
-      const rows = os.map(o => o.items.map(it => { const m = menuById(it.mid); return '<div class="pr"><span>' + esc(m.name) + '</span><span>' + fmt(itemPrice(it) * it.qty) + '</span></div><div class="pn">' + it.qty + ' x ' + fmt(itemPrice(it)) + '</div>' + (it.note ? '<div class="pn"><i>(' + esc(it.note) + ')</i></div>' : ''); }).join('')).join('');
+      const rows = os.map(o => o.items.map(it => { const m = menuById(it.mid); return '<div class="pr"><span>' + esc(m.name) + '</span><span>' + fmt(itemPrice(it) * it.qty) + '</span></div><div class="pn">' + it.qty + ' x ' + fmt(itemPrice(it)) + '</div>'; }).join('')).join('');
       return '<div class="pos' + (posPaper === 58 ? ' w58' : '') + (screen ? ' pos-screen' : '') + '" style="width:' + (posPaper === 58 ? '48mm' : '72mm') + '">' +
           (SHOP.logo ? '<div class="pc"><img src="' + SHOP.logo + '" alt="Logo ' + esc(SHOP.name) + '" style="width:' + (posPaper === 58 ? '24mm' : '30mm') + ';max-height:' + (posPaper === 58 ? '24mm' : '30mm') + ';object-fit:contain"></div>' : '') +
           '<div class="pc shop">' + esc(SHOP.name.toUpperCase()) + '</div>' +
