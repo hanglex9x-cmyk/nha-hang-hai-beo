@@ -10,7 +10,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 let pass = 0; const fails = [];
 
 async function boot(opt = {}){
-  const posts = [], gets = [], srv = {orders: [], details: [], calls: [], down: false, staff: opt.staff || STAFF, config: [], all: []};
+  const posts = [], gets = [], srv = {orders: [], details: [], calls: [], down: false, staff: opt.staff || STAFF, config: [], all: opt.all || []};
   /* Backend có đăng nhập phía máy chủ: opt.api = 14. srv.pins {SĐT: PIN}, srv.token = phiên còn hiệu lực, srv.reply = ép trả lời. */
   srv.pins = {'0909999999': '4321'}; srv.token = 'T1';
   const pub = () => srv.staff.map(x => ({Ma: x.Ma, HoTen: x.HoTen, VaiTro: x.VaiTro, SDT: x.SDT}));
@@ -104,11 +104,10 @@ const add = (a, tid, mid, n) => { a.ev('staffAddItems')(tid); for(let i = 0; i <
     'pay:DH1,DH2': {kind: 'pay', since: Date.now(), lastTry: Date.now(), payload: {orders: ['DH1', 'DH2']}}}}});
 
   await test('Đơn kẹt vì trùng mã đơn cũ: cấp mã mới, giữ đủ món và lượt thu tiền', async a => {
-    a.srv.all = [Object.assign(row('DH10AAA', 'B02', 'thanhtoan'), {ThoiGian: '2026-12-01T00:00:00Z'})];
     a.ev('hbOutboxCheck')({orders: [], details: []}); await wait(20);
     const o = a.sent('saveorder').pop().order; ok(o.id !== 'DH10AAA', 'vẫn mã cũ'); eq([o.ban, o.items[0].qty], ['B18', 2]);
     eq(Object.keys(a.ev('HB_OUTBOX')).sort(), ['pay:' + o.id, 'save:' + o.id]); eq(a.ev('ORDERS[0].id'), o.id);
-  }, {storage: {haibeo_outbox: {
+  }, {all: [Object.assign(row('DH10AAA', 'B02', 'thanhtoan'), {ThoiGian: '2026-12-01T00:00:00Z'})], storage: {haibeo_outbox: {
     'save:DH10AAA': {kind: 'save', since: 1, lastTry: 1, tries: 5, warned: true, order: outOrder('DH10AAA', 'B18', [{mid: 'M45', qty: 2, price: 50000, st: 'cho'}])},
     'pay:DH10AAA': {kind: 'pay', since: 1, lastTry: Date.now() + 1e6, warned: true, payload: {orders: ['DH10AAA']}}}}});
   await test('Đơn chậm mạng nhưng không trùng mã: giữ nguyên mã', async a => {
@@ -313,6 +312,34 @@ const add = (a, tid, mid, n) => { a.ev('staffAddItems')(tid); for(let i = 0; i <
     await idle(); // chờ lượt poll ngay sau đăng nhập xong
     a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', 'M45', 1)]; await poll(); eq(a.ev('tableDue("B01")'), 50000);
     a.srv.orders = []; a.srv.details = []; add(a, 'B02', 'M45', 1); await poll(); await poll(); eq(a.ev('tableDue("B01")'), 0); ok(a.ev('tableDue("B02")') > 0);
+  });
+
+  /* --- GIAO DIỆN --- */
+  await test('Xem thử phía khách: màn nào cũng có nút quay về quản lý, phím Esc cũng thoát', a => {
+    const open = () => a.$('#guestView').classList.contains('open');
+    a.click('#btnGuestMode'); ok(open()); a.click('#guestExit'); ok(!open(), 'chọn bàn: không thoát được');
+    a.ev('openGuest')('B01'); a.click('#guestExit'); ok(!open(), 'menu: không thoát được');
+    a.ev('openGuest')('B01'); a.click('#gMyOrders'); a.click('#guestExit'); ok(!open(), 'đơn của tôi: không thoát được');
+    a.ev('openGuest')('B01'); a.w.document.dispatchEvent(new a.w.KeyboardEvent('keydown', {key: 'Escape'})); ok(!open(), 'Esc không thoát');
+    ok(a.$('#aiFab'), 'mất nút trợ lý');
+  });
+  await test('Khách quét QR thật: không thấy nút quay về và không thoát ra phần quản lý được', a => {
+    const vis = () => a.w.getComputedStyle(a.$('#guestBar')).display;
+    eq(vis(), 'none'); a.click('#guestExit'); a.w.document.dispatchEvent(new a.w.KeyboardEvent('keydown', {key: 'Escape'}));
+    ok(a.$('#guestView').classList.contains('open'), 'khách thoát được ra ngoài');
+  }, {hash: '#ban=B01'});
+  await test('Menu trái đủ mọi mục, mỗi mục đúng một lần', a => {
+    eq([...a.w.document.querySelectorAll('#sideNav [data-go]')].map(b => b.dataset.go).sort(), a.ev('VIEWS.map(v => v.k)').slice().sort());
+  });
+  await test('Tổng quan: bàn gọi và bàn chờ thu nằm trong Cần xử lý, bấm là mở bàn; chưa bán thì không hiện món 0 phần', a => {
+    a.ev('go')('tongquan'); ok(!/0 phần/.test(a.$('#view-tongquan').textContent)); ok(!a.$('[data-todo]'));
+    a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', 'M45', 1, 'xong')]; a.merge(); a.ev('go')('tongquan');
+    ok(/54\.000/.test(a.$('[data-todo="B01"]').textContent)); a.click('[data-todo="B01"]'); ok(a.$('#modalRoot [data-act="pay"]'));
+    a.ev('closeModal')(); a.click('[data-ovt="B02"]'); ok(a.$('#modalRoot [data-act="staff-add"]'));
+  });
+  await test('Vai Bếp thấy lời gọi nhưng không có nút mở bàn', a => {
+    a.ev('CUR_USER.role="Bếp"'); a.ev('showCallBanner')('B01', 'Xin thanh toán'); ok(a.$('#callBanner')); ok(!a.$('#callBanner .see')); a.click('#callBanner .hide'); ok(!a.$('#callBanner'));
+    a.ev('CUR_USER.role="Quản lý"'); a.ev('showCallBanner')('B01', 'Xin thanh toán'); a.click('#callBanner .see'); ok(a.$('#modalRoot .sheet'));
   });
 
   /* --- PHIÊN BẢN --- */
