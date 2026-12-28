@@ -1,0 +1,249 @@
+/* Test regression cho index.html. Chạy: cd tests && npm install && npm test
+   Có thể trỏ sang file khác: node regression.js /duong/dan/index.html
+   Backend được giả lập bằng stub fetch, KHÔNG gọi mạng, KHÔNG đụng Sheet thật. */
+const fs = require('fs'), path = require('path');
+const {JSDOM, VirtualConsole} = require('jsdom');
+const FILE = process.argv[2] || path.join(__dirname, '..', 'index.html');
+const HTML = fs.readFileSync(FILE, 'utf8').replace(/<script src=[^>]*><\/script>/g, '');
+const STAFF = [{Ma: 'NV08', HoTen: 'Admin Test', VaiTro: 'Quản lý', SDT: "'0909999999", PIN: "'4321"}];
+const wait = ms => new Promise(r => setTimeout(r, ms));
+let pass = 0; const fails = [];
+
+async function boot(opt = {}){
+  const posts = [], gets = [], srv = {orders: [], details: [], calls: [], down: false, staff: opt.staff || STAFF, config: [], all: []};
+  const errors = [], vc = new VirtualConsole(); vc.on('jsdomError', e => { if(!/not implemented/i.test(e.message)) errors.push(e.message); });
+  const dom = new JSDOM(HTML, {url: 'https://app.test/' + (opt.hash || ''), runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
+    beforeParse(w){
+      Object.entries(opt.storage || {}).forEach(([k, v]) => w.localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)));
+      w.scrollTo = () => {}; w.prints = 0; w.print = () => { w.prints++; };
+      w.fetch = (url, o) => {
+        if(srv.down) return Promise.reject(new Error('offline'));
+        if(o && o.method === 'POST'){ posts.push(JSON.parse(o.body)); return Promise.resolve({json: () => Promise.resolve({ok: true})}); }
+        const a = /action=(\w+)/.exec(url)[1]; gets.push(a);
+        const j = a === 'poll' ? {ok: true, orders: srv.orders, details: srv.details, calls: srv.calls, serverTime: Date.now()}
+          : a === 'config' ? {ok: true, config: srv.config} : {ok: true, data: {staff: srv.staff, orders: srv.all}};
+        return Promise.resolve({json: () => Promise.resolve(JSON.parse(JSON.stringify(j)))});
+      };
+    }});
+  const w = dom.window, ev = s => w.eval(s);
+  await wait(30);
+  if(!opt.hash && !opt.noLogin){
+    w.document.querySelector('#gatePhone').value = '0909999999'; w.document.querySelector('#gatePin').value = '4321';
+    w.document.querySelector('#gateGo').click(); await wait(20);
+  }
+  const $ = s => w.document.querySelector(s);
+  const click = s => { const e = $(s); if(!e) throw new Error('không thấy ' + s); e.click(); };
+  const merge = () => ev('hbMergeRemote')(JSON.parse(JSON.stringify({orders: srv.orders, details: srv.details, calls: srv.calls})));
+  return {dom, w, ev, $, click, posts, gets, srv, merge, errors, sent: a => posts.filter(p => p.action === a), close: () => w.close()};
+}
+const row = (id, ban, st) => ({MaDon: id, Ban: ban, Kenh: 'Tại quán', TrangThai: st || 'moi', ThoiGian: new Date().toISOString(), GhiChu: ''});
+const det = (id, mid, n, st, more) => Object.assign({MaDon: id, MaMon: mid, SoLuong: n, DonGia: 50000, TrangThai: st || 'cho', DaIn: 0, GhiChu: ''}, more);
+const eq = (a, b, m) => { if(JSON.stringify(a) !== JSON.stringify(b)) throw new Error((m || '') + ' nhận ' + JSON.stringify(a) + ', cần ' + JSON.stringify(b)); };
+const ok = (v, m) => { if(!v) throw new Error(m || 'sai'); };
+async function test(name, fn, opt){
+  let a;
+  try { a = await boot(opt); await fn(a); eq(a.errors, [], 'lỗi JS'); pass++; console.log('ĐẠT  ' + name); }
+  catch(e){ fails.push(name); console.log('LỖI  ' + name + '\n       ' + e.message); }
+  finally { if(a) a.close(); }
+}
+const add = (a, tid, mid, n) => { a.ev('staffAddItems')(tid); for(let i = 0; i < n; i++) a.click('[data-sinc="' + mid + '"]'); a.click('#staffConfirm'); };
+
+(async () => {
+  const outOrder = (id, ban, items) => ({id, table: ban, src: 'Tại quán', at: Date.now(), note: '', paid: false, items});
+
+  /* --- MẤT ĐƠN / MẤT TIỀN --- */
+  await test('Gọi thêm đúng món đã ra: bếp vẫn thấy suất mới ở trạng thái chờ', a => {
+    const M = a.ev('menuItemsNow().find(m=>!m.out).id');
+    a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', M, 1, 'xong')]; a.merge();
+    add(a, 'B01', M, 1);
+    const o = a.sent('saveorder').pop().order;
+    ok(o.items.some(i => i.menuId === M && i.st === 'cho' && i.qty === 1), 'đơn gửi lên không còn suất chờ: ' + JSON.stringify(o.items));
+  });
+  await test('Mỗi lượt gọi thêm là một đơn riêng, hai máy cùng thêm không đè nhau', a => {
+    const M = a.ev('menuItemsNow().find(m=>!m.out).id');
+    a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', M, 1, 'cho')]; a.merge();
+    add(a, 'B01', M, 2);
+    const o = a.sent('saveorder').pop().order;
+    ok(o.id !== 'DH1', 'vẫn ghi vào đơn cũ'); eq(o.items[0].qty, 2);
+    eq(a.ev('ordersOfTable("B01").length'), 2);
+  });
+  await test('Outbox quá 120s vẫn không bỏ món Sheet chưa có', a => {
+    a.ev('HB_OUTBOX')['save:DH1'] = {kind: 'save', since: Date.now() - 200000, lastTry: Date.now(), order: outOrder('DH1', 'B01', [{mid: 'M45', qty: 3, st: 'cho'}])};
+    a.ev('hbOutboxCheck')({orders: [row('DH1', 'B01')], details: [det('DH1', 'M45', 1)]});
+    ok(a.ev('HB_OUTBOX')['save:DH1'], 'đơn bị bỏ âm thầm');
+  });
+  await test('Đơn Sheet đã thanh toán mà máy còn món chưa lên: tách phần thiếu thành đơn mới', a => {
+    a.ev('ORDERS').push(outOrder('DH1', 'B01', [{mid: 'M45', qty: 3, price: 50000, st: 'cho'}]));
+    a.ev('HB_OUTBOX')['save:DH1'] = {kind: 'save', since: Date.now(), lastTry: Date.now(), order: outOrder('DH1', 'B01', [{mid: 'M45', qty: 3, price: 50000, st: 'cho'}])};
+    const d = {orders: [row('DH1', 'B01', 'thanhtoan')], details: [det('DH1', 'M45', 1)]};
+    a.ev('hbOutboxCheck')(d); a.ev('hbMergeRemote')(d);
+    ok(!a.ev('HB_OUTBOX')['save:DH1'], 'đơn cũ còn kẹt'); eq(a.ev('tableDue("B01")'), 100000);
+  });
+  await test('Tải lại trang khi thanh toán chưa xác nhận: bàn không hiện nợ lại', a => {
+    eq(a.ev('tableDue("B01")'), 0);
+    a.srv.orders = [row('DH1', 'B01'), row('DH2', 'B01')]; a.srv.details = [det('DH1', 'M45', 1), det('DH2', 'M45', 1)]; a.merge();
+    eq(a.ev('tableDue("B01")'), 0, 'sau khi gộp Sheet:');
+  }, {storage: {haibeo_outbox: {
+    'save:DH1': {kind: 'save', since: Date.now(), lastTry: Date.now(), order: outOrder('DH1', 'B01', [{mid: 'M45', qty: 1, price: 50000, st: 'cho'}])},
+    'pay:DH1,DH2': {kind: 'pay', since: Date.now(), lastTry: Date.now(), payload: {orders: ['DH1', 'DH2']}}}}});
+
+  await test('Đơn kẹt vì trùng mã đơn cũ: cấp mã mới, giữ đủ món và lượt thu tiền', async a => {
+    a.srv.all = [Object.assign(row('DH10AAA', 'B02', 'thanhtoan'), {ThoiGian: '2026-12-01T00:00:00Z'})];
+    a.ev('hbOutboxCheck')({orders: [], details: []}); await wait(20);
+    const o = a.sent('saveorder').pop().order; ok(o.id !== 'DH10AAA', 'vẫn mã cũ'); eq([o.ban, o.items[0].qty], ['B18', 2]);
+    eq(Object.keys(a.ev('HB_OUTBOX')).sort(), ['pay:' + o.id, 'save:' + o.id]); eq(a.ev('ORDERS[0].id'), o.id);
+  }, {storage: {haibeo_outbox: {
+    'save:DH10AAA': {kind: 'save', since: 1, lastTry: 1, tries: 5, warned: true, order: outOrder('DH10AAA', 'B18', [{mid: 'M45', qty: 2, price: 50000, st: 'cho'}])},
+    'pay:DH10AAA': {kind: 'pay', since: 1, lastTry: Date.now() + 1e6, warned: true, payload: {orders: ['DH10AAA']}}}}});
+  await test('Đơn chậm mạng nhưng không trùng mã: giữ nguyên mã', async a => {
+    a.ev('hbOutboxCheck')({orders: [], details: []}); await wait(20);
+    eq(a.sent('saveorder').map(x => x.order.id), ['DH10BBB']);
+  }, {storage: {haibeo_outbox: {'save:DH10BBB': {kind: 'save', since: 1, lastTry: 1, tries: 5, warned: true, order: outOrder('DH10BBB', 'B18', [{mid: 'M45', qty: 1, price: 50000, st: 'cho'}])}}}});
+
+  /* --- THANH TOÁN --- */
+  await test('Khách gọi thêm lúc mở màn thanh toán: không thu theo tổng cũ', a => {
+    a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', 'M45', 1)]; a.merge();
+    a.ev('openPay')('B01');
+    a.ev('ORDERS').push(outOrder('DH2', 'B01', [{mid: 'M46', qty: 2, price: 70000, st: 'cho'}]));
+    a.click('#payConfirm');
+    eq(a.sent('payorder').length, 0, 'đã thu theo tổng cũ:');
+    a.click('#payConfirm');
+    const p = a.sent('payorder'); eq(p.length, 1); eq(p[0].orders, ['DH1', 'DH2']); eq(p[0].total, Math.round(190000 * 1.08));
+  });
+  await test('Món mới từ máy khác tự làm mới màn thanh toán, giữ VAT/giảm giá đã chọn', a => {
+    a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', 'M45', 1)]; a.merge();
+    a.ev('openPay')('B01'); a.click('[data-vat="0"]'); a.click('[data-disc="10"]'); a.click('[data-pm="Tiền mặt"]');
+    a.srv.orders.push(row('DH2', 'B01')); a.srv.details.push(det('DH2', 'M46', 1)); a.merge();
+    ok(/90\.000/.test(a.$('#payConfirm').textContent), a.$('#payConfirm').textContent);
+    eq(a.ev('payMethod'), 'Tiền mặt');
+  });
+  await test('Bấm đúp xác nhận thu: chỉ 1 hóa đơn, 1 dòng sổ quỹ', a => {
+    a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', 'M45', 1)]; a.merge();
+    a.ev('openPay')('B01'); const b = a.$('#payConfirm'); b.click(); b.click();
+    eq(a.ev('BILLS.length'), 1); eq(a.ev('HB.cash.length'), 1); eq(a.sent('payorder').length, 1);
+    ok(a.$('#finishBtn'), 'mất màn hóa đơn');
+  });
+  await test('Bàn đã thu ở máy khác: màn thanh toán không thu lần hai', a => {
+    a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', 'M45', 1)]; a.merge();
+    a.ev('openPay')('B01'); const b = a.$('#payConfirm');
+    a.srv.orders[0].TrangThai = 'thanhtoan'; a.merge(); b.click();
+    eq(a.sent('payorder').length, 0); eq(a.ev('BILLS.length'), 0);
+  });
+  await test('Tiền thừa trên hóa đơn tính sau giảm giá; đơn giá in là giá chốt lúc gọi', a => {
+    a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', 'M45', 2)]; a.merge();
+    a.ev('openPay')('B01'); a.click('[data-vat="0"]'); a.click('[data-disc="10"]'); a.click('[data-pm="Tiền mặt"]');
+    a.$('#cashIn').value = '100000'; a.$('#cashIn').dispatchEvent(new a.w.Event('input')); a.click('#payConfirm');
+    ok(/thừa 10\.000/.test(a.$('.receipt').textContent), 'tiền thừa sai');
+    ok(/2 x 50\.000/.test(a.$('#posArea').textContent), 'đơn giá in sai');
+  });
+  await test('Số hóa đơn không trùng và doanh thu còn sau khi tải lại', async a => {
+    a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', 'M45', 1)]; a.merge();
+    a.ev('openPay')('B01'); a.click('#payConfirm');
+    const id = a.ev('BILLS[0].id'), saved = a.w.localStorage.getItem('haibeo_bills');
+    ok(id !== 'HD208', 'số hóa đơn quay về HD208 mỗi lần tải lại'); ok(saved, 'hóa đơn không được lưu');
+    const b = await boot({storage: {haibeo_bills: saved}}); const n = b.ev('todayRevenue()'); b.close(); eq(n, 54000);
+  });
+  await test('Báo cáo không cộng số mẫu', a => {
+    a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', 'M45', 1)]; a.merge();
+    a.ev('openPay')('B01'); a.click('#payConfirm'); a.ev('go')('baocao'); a.ev('rReportDay')();
+    const t = a.$('#view-baocao').textContent;
+    ok(!/2\.145\.000|2\.610\.000|2\.664\.000|454\.000|5,1%/.test(t), 'còn số mẫu'); ok(/Hóa đơn đã thu1gồm/.test(t), 'số hóa đơn sai');
+  });
+
+  /* --- IN PHIẾU BẾP --- */
+  await test('In phiếu bếp: chỉ đánh dấu khi xác nhận đã ra giấy', a => {
+    a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', 'M45', 2)]; a.merge();
+    a.ev('printKitchen')('DH1');
+    eq(a.w.prints, 1); eq(a.sent('printmark').length, 0, 'đánh dấu trước khi in xong:');
+    eq(a.ev('kitchenNewItems(ORDERS[0]).length'), 1);
+    a.click('#kpOk'); eq(a.sent('printmark')[0].items, [{mid: 'M45', printedQty: 2}]); eq(a.ev('kitchenNewItems(ORDERS[0]).length'), 0);
+  });
+  await test('In phiếu bếp cả bàn nhiều đơn: in một lần, đủ món', a => {
+    a.srv.orders = [row('DH1', 'B01'), row('DH2', 'B01')]; a.srv.details = [det('DH1', 'M45', 1), det('DH2', 'M46', 1)]; a.merge();
+    a.ev('openTable')('B01'); a.click('[data-act="kprint"]');
+    eq(a.w.prints, 1); ok(/DH1/.test(a.$('#posArea').textContent) && /DH2/.test(a.$('#posArea').textContent));
+    a.click('#kpOk'); eq(a.sent('printmark').length, 2);
+  });
+
+  /* --- BẾP / ĐỒNG BỘ --- */
+  await test('Đổi thứ tự món giữa lúc vẽ và lúc bấm: không bấm nhầm món', a => {
+    a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', 'M45', 1), det('DH1', 'M46', 1)]; a.merge();
+    a.ev('go')('bep'); const b = [...a.w.document.querySelectorAll('[data-k]')][0]; const m = b.closest('.k-order').textContent;
+    a.ev('ORDERS[0].items.reverse()'); b.click();
+    const s = a.sent('kitchen')[0]; ok(m.includes(a.ev('menuById')(s.mid).name), 'bấm nhầm sang ' + s.mid);
+  });
+  await test('Trạng thái bếp/đã in rớt mạng: tự gửi lại', a => {
+    a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', 'M45', 1)]; a.merge();
+    a.ev('ORDERS[0].items[0].st="xong"'); a.ev('ORDERS[0].items[0].printedQty=1'); a.merge();
+    eq(a.sent('kitchen').map(x => x.st), ['xong']); eq(a.sent('printmark').length, 1);
+    a.merge(); eq(a.sent('kitchen').length, 1, 'gửi dồn dập:');
+  });
+  await test('Sửa ghi chú/giá trên máy khác thì máy này thấy', a => {
+    a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', 'M45', 1)]; a.merge();
+    a.srv.details[0].GhiChu = 'không hành'; a.srv.details[0].DonGia = 60000; a.merge();
+    eq(a.ev('ORDERS[0].items[0].note'), 'không hành'); eq(a.ev('tableDue("B01")'), 60000);
+  });
+  await test('Menu không tích lũy sự kiện: 50 lượt đồng bộ, 1 cú bấm chạy 1 lần', a => {
+    for(let i = 0; i < 50; i++) a.ev('renderAll()');
+    a.ev('window.__n=0; { const f = rTables; rTables = function(){ window.__n++; return f(); }; }');
+    a.click('#sideNav [data-go="ban"]'); eq(a.w.__n, 1);
+  });
+  await test('Menu dưới điện thoại không vẽ lại khi không đổi', a => {
+    const b = a.$('#bottomNav button'); a.ev('renderAll()'); ok(b === a.$('#bottomNav button'), 'bị vẽ lại, nuốt cú bấm');
+  });
+  await test('Đồng bộ đơn không xóa ô đang nhập ở màn thiết lập', a => {
+    a.ev('go')('quan'); const i = a.$('#view-quan input:not([type=file])'); i.value = 'đang gõ';
+    a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', 'M45', 1)]; a.merge();
+    ok(a.w.document.contains(i), 'ô nhập bị vẽ lại');
+  });
+  await test('Nút "Đã đến bàn" trong chi tiết bàn báo lên hệ thống', a => {
+    a.srv.calls = [{id: 'C1', table: 'B01', at: Date.now(), kind: 'Gọi nhân viên'}]; a.merge();
+    a.ev('openTable')('B01'); a.click('[data-act="ack"]'); eq(a.sent('calldone').map(x => x.id), ['C1']);
+  });
+
+  /* --- KHÁCH QR --- */
+  await test('Khách QR: không tải danh sách nhân viên', a => { ok(!a.gets.includes('getdata'), 'máy khách gọi getdata'); }, {hash: '#ban=B01'});
+  await test('Khách QR: gọi nhân viên rồi vẫn xin thanh toán được', a => {
+    a.ev('ORDERS').push(outOrder('DH1', 'B01', [{mid: 'M45', qty: 1, price: 50000, st: 'cho'}]));
+    a.ev('guestCall')('Gọi nhân viên'); a.ev('guestBill()');
+    eq(a.sent('callstaff').map(x => x.kind), ['Gọi nhân viên', 'Xin thanh toán']);
+  }, {hash: '#ban=B01'});
+  await test('Khách QR: mạng rớt lâu vẫn giữ đơn, có mạng lại thì gửi tiếp', async a => {
+    a.ev('hbGuestTick')(); await wait(20);
+    eq(a.sent('saveorder').map(x => x.order.id), ['DH9']);
+  }, {hash: '#ban=B01', storage: {haibeo_outbox: {'save:DH9': {kind: 'save', since: Date.now() - 600000, lastTry: Date.now() - 60000, tries: 30, warned: true, order: outOrder('DH9', 'B01', [{mid: 'M45', qty: 1, price: 50000, st: 'cho'}])}}}});
+  await test('Khách QR: thấy trạng thái đơn của mình, không nhận đơn bàn khác', async a => {
+    a.srv.orders = [row('DH9', 'B01'), row('DH8', 'B02')]; a.srv.details = [det('DH9', 'M45', 1, 'nau'), det('DH8', 'M45', 1)];
+    a.ev('gScreen="orders"'); a.ev('hbGuestTick')(); await wait(20);
+    eq(a.ev('ORDERS.map(o=>o.id)'), ['DH9']); ok(/Đang nấu/.test(a.$('#phoneRoot').textContent));
+  }, {hash: '#ban=B01', storage: {haibeo_guest_orders: [{id: 'DH9', at: Date.now()}]}});
+
+  /* --- TÀI KHOẢN / BẢO MẬT PHÍA APP --- */
+  await test('Tài khoản đã xóa không bị máy khác đẩy sống lại (kể cả NV01-06 mẫu)', a => { eq(a.sent('savestaff').length, 0, 'đẩy lại tài khoản:'); });
+  await test('Quản lý đặt lại PIN 1234: máy cũ không ghi đè PIN cũ', async a => {
+    a.srv.staff = [{Ma: 'NV08', HoTen: 'Admin Test', VaiTro: 'Quản lý', SDT: '0909999999', PIN: '1234'}];
+    await a.ev('hbPullStaff')(); eq(a.sent('savestaff').length, 0); eq(a.ev('HB.staff[0].pin'), '1234');
+  });
+  await test('Tài khoản tạo lúc mất mạng vẫn được đẩy lên', async a => {
+    a.ev('HB.staff.push({id:"NV50",name:"Mới",role:"Order",phone:"0911",pin:"5678",_dirty:1})');
+    await a.ev('hbPullStaff')(); eq(a.sent('savestaff').map(x => x.row.Ma), ['NV50']); ok(a.ev('HB.staff.some(s=>s.id==="NV50")'));
+  });
+  await test('Tài khoản đang đăng nhập bị xóa thì tự đăng xuất', async a => {
+    a.srv.staff = [{Ma: 'NV09', HoTen: 'Khác', VaiTro: 'Order', SDT: '0908', PIN: '1111'}];
+    await a.ev('hbPullStaff')(); eq(a.ev('CUR_USER'), null);
+  });
+  await test('Dữ liệu lạ từ Sheet không chèn được mã vào màn hình', a => {
+    a.srv.orders = [Object.assign(row('DH1', 'B01<img src=x>'), {Kenh: '<img src=x>'})]; a.srv.details = [det('DH1', 'M45', 1)];
+    a.srv.calls = [{id: 'C1', table: 'B01', at: Date.now(), kind: '<img id=bad src=x>'}]; a.merge();
+    a.ev('go')('don'); a.click('#bellBtn'); ok(!a.$('#bad') && !a.$('#view-don img[src="x"]'), 'chèn được thẻ HTML');
+  });
+
+  /* --- PHIÊN BẢN --- */
+  await test('Banner bản mới chỉ hiện khi máy đang chạy bản cũ hơn', async a => {
+    a.srv.config = [{Khoa: 'AppBuild', GiaTri: '20200101-0000'}]; await a.ev('hbPullMenuConfig')(); ok(!a.$('#hbUpdateBar'), 'báo nhầm');
+    a.srv.config = [{Khoa: 'AppBuild', GiaTri: '20991231-0000'}]; await a.ev('hbPullMenuConfig')(); ok(a.$('#hbUpdateBar'), 'không báo');
+  });
+
+  console.log('\n' + pass + '/' + (pass + fails.length) + ' đạt');
+  process.exit(fails.length ? 1 : 0);
+})();

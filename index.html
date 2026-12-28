@@ -821,13 +821,21 @@
       {id:'B25', name:'Tầng 2 – 25', seats:4, zone:'Tầng 2'}
     ];
     const now = Date.now(), MIN = 60000;
-    let orderSeq = 1045, billSeq = 208;
+    
     /* Hậu tố thiết bị trong mã đơn: mỗi máy (điện thoại khách, máy quầy, máy bếp) có 1 mã riêng
        lưu localStorage, để đơn tạo ở nhiều thiết bị không trùng mã DH khi đồng bộ về Sheet. */
     const HB_DEV = (() => { try { let d = localStorage.getItem('haibeo_dev'); if(!d){ d = Math.random().toString(36).slice(2, 5).toUpperCase(); localStorage.setItem('haibeo_dev', d); } return d; } catch(e){ return 'X'; } })();
     function newOrderId(){ return 'DH' + Date.now().toString(36).toUpperCase() + HB_DEV + Math.random().toString(36).slice(2, 5).toUpperCase(); }
     const ORDERS = []; // reset 23/12/2026: chạy thử nghiệm, không còn đơn mẫu
-    const BILLS = []; // reset 23/12/2026: không còn hóa đơn mẫu
+    /* Hóa đơn máy này đã thu, lưu bền để tải lại trang không mất doanh thu trong ngày.
+       Ngày kinh doanh tính từ 05:00 vì quán bán tới 02:00 sáng. */
+    function bizDayStart(){ const d = new Date(Date.now() - 5 * 3600000); d.setHours(5, 0, 0, 0); return d.getTime(); }
+    const BILLS = (() => { try { return (JSON.parse(localStorage.getItem('haibeo_bills') || '[]') || []).filter(b => b && b.at >= bizDayStart()); } catch(e){ return []; } })();
+    function billsSave(){ const d0 = bizDayStart(); while(BILLS.length && BILLS[0].at < d0) BILLS.shift(); try { localStorage.setItem('haibeo_bills', JSON.stringify(BILLS)); } catch(e){ hbStoreWarn(); } }
+    function newBillId(){ const d = new Date(), z = n => String(n).padStart(2, '0'); return 'HD' + z(d.getDate()) + z(d.getMonth() + 1) + '-' + z(d.getHours()) + z(d.getMinutes()) + z(d.getSeconds()) + HB_DEV; }
+    const billNet = b => b.total - (b.discountAmt || 0) - (b.ptsDiscount || 0);
+    let hbStoreWarned = false;
+    function hbStoreWarn(){ if(hbStoreWarned || typeof toast !== 'function') return; hbStoreWarned = true; toast('Bộ nhớ trình duyệt máy này đã đầy, dữ liệu mới có thể mất khi tải lại trang. Báo Quản lý kiểm tra.', true); }
     const BASE_REVENUE = 0; // reset 23/12/2026: doanh thu tính từ hóa đơn thật
     const HOUR_REV = [['9h',0],['10h',0],['11h',0],['12h',0],['13h',0],['14h',0],['15h',0],['16h',0],['17h',0],['18h',0]]; // nghìn đồng
     const FEED = [];
@@ -961,17 +969,22 @@
         $('#sideNav').innerHTML = html;
       }
       const bnKeys = ['tongquan','ban','bep','don','thucdon'].filter(k => (typeof canView !== 'function' || canView(k)));
-      $('#bottomNav').innerHTML = bnKeys.map(k => {
+      const bnHtml = bnKeys.map(k => {
         const v = VIEWS.find(x => x.k === k);
         let cnt = '';
         if(v.k === 'bep' && kitchenCount()) cnt = '<span class="cnt' + ((typeof kwHasUnacked === 'function' && kwHasUnacked()) ? ' blink' : '') + '">' + kitchenCount() + '</span>';
         return '<button class="' + (curView === v.k ? 'active' : '') + '" data-go="' + v.k + '">' + IC[v.ic] + v.label + cnt + '</button>';
       }).join('') +
       (VIEWS.some(v => bnKeys.indexOf(v.k) < 0 && (typeof canView !== 'function' || canView(v.k))) ? '<button class="' + (bnKeys.indexOf(curView) < 0 ? 'active' : '') + '" id="bnMore">' + IC.dots + 'Thêm</button>' : '');
-      $$('[data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go)));
-      const bnMore = $('#bnMore');
-      if(bnMore) bnMore.addEventListener('click', openMoreMenu);
+      if(renderNav._bn !== bnHtml){ renderNav._bn = bnHtml; $('#bottomNav').innerHTML = bnHtml; }
     }
+    /* Gắn 1 lần cho cả trang. Trước đây mỗi lượt vẽ lại gắn thêm 1 sự kiện vào nút cũ,
+       mở app càng lâu 1 cú bấm càng chạy nhiều lần, máy đơ dần. */
+    document.addEventListener('click', e => {
+      const t = e.target && e.target.closest ? e.target : null; if(!t) return;
+      const g = t.closest('[data-go]');
+      if(g) go(g.dataset.go); else if(t.closest('#bnMore')) openMoreMenu();
+    });
     function openMoreMenu(){
       openSheet('<div style="display:flex;align-items:center;gap:10px"><h3>Thêm mục</h3><button class="btn btn-ghost btn-sm" style="margin-left:auto" data-close="1">Đóng</button></div><div style="height:12px"></div>' +
         VIEWS.map(v => v.k).filter(k => ['tongquan','ban','bep','don','thucdon'].indexOf(k) < 0 && canView(k)).map(k => { const v = VIEWS.find(x => x.k === k); return '<button class="btn btn-ghost" style="width:100%;justify-content:flex-start;margin-bottom:9px" data-more-go="' + k + '">' + IC[v.ic] + ' ' + v.label + '</button>'; }).join(''));
@@ -1088,11 +1101,11 @@
       }
       openSheet('<div style="display:flex;align-items:center;gap:10px"><h3>' + tid.replace('B','Bàn ') + '</h3><span class="chip gray">' + t.seats + ' chỗ · ' + t.zone + '</span><button class="btn btn-ghost btn-sm" style="margin-left:auto" data-close="1">Đóng</button></div><div style="height:10px"></div>' + body);
       const q = s => $('#modalRoot ' + s);
-      const ack = q('[data-act="ack"]'); if(ack) ack.addEventListener('click', () => { const i = CALLS.findIndex(c => c.table === tid); if(i >= 0) CALLS.splice(i,1); renderAll(); openTable(tid); toast('Đã ghi nhận — nhân viên đang đến ' + tid.replace('B','bàn ')); });
+      const ack = q('[data-act="ack"]'); if(ack) ack.addEventListener('click', () => { const i = CALLS.findIndex(c => c.table === tid); if(i >= 0){ const dc = CALLS[i]; CALLS.splice(i, 1); if(dc.rid) hbApi('calldone', {id: dc.rid}); } renderAll(); openTable(tid); toast('Đã ghi nhận — nhân viên đang đến ' + tid.replace('B','bàn ')); });
       const g = q('[data-act="guest"]'); if(g) g.addEventListener('click', () => { closeModal(); openGuest(tid); });
       const sa = q('[data-act="staff-add"]'); if(sa) sa.addEventListener('click', () => staffAddItems(tid));
       const pay = q('[data-act="pay"]'); if(pay) pay.addEventListener('click', () => openPay(tid));
-      const kp = q('[data-act="kprint"]'); if(kp) kp.addEventListener('click', () => { let printed = false; os.forEach(o => { if(printKitchen(o.id)) printed = true; }); if(printed) openTable(tid); });
+      const kp = q('[data-act="kprint"]'); if(kp) kp.addEventListener('click', () => printKitchen(os.map(o => o.id), false, () => openTable(tid)));
     }
 
     /* ================== BẾP (KDS) ==================
@@ -1143,8 +1156,8 @@
           const w = Math.round((Date.now() - e.o.at) / MIN);
           let btn = '';
           if(kitchenReadOnly()) btn = e.it.st === 'cho' ? '<span class="chip red">Chờ nấu</span>' : '<span class="chip brand">Đang nấu</span>';
-          else if(e.it.st === 'cho') btn = '<button class="btn btn-brand btn-sm" data-k="' + e.o.id + ':' + e.ix + ':nau">Nhận nấu</button>';
-          else btn = '<button class="btn btn-green btn-sm" data-k="' + e.o.id + ':' + e.ix + ':xong">Ra món</button>';
+          else if(e.it.st === 'cho') btn = '<button class="btn btn-brand btn-sm" data-k="' + e.o.id + ':' + e.it.mid + ':nau">Nhận nấu</button>';
+          else btn = '<button class="btn btn-green btn-sm" data-k="' + e.o.id + ':' + e.it.mid + ':xong">Ra món</button>';
           return '<div class="k-item"><span class="qty">' + e.it.qty + '×</span><div class="nm"><b>' + banLabel(e.o.table) + '</b>' + (e.it.note ? '<span>' + esc(e.it.note) + '</span>' : '<span style="color:var(--muted);font-weight:500">vào đơn ' + w + '′ trước · ' + e.o.id + '</span>') + '</div>' + btn + '</div>';
         }).join('');
         return '<div class="panel k-order" style="margin-bottom:14px">' +
@@ -1166,9 +1179,11 @@
     }
     function wireKitchenItems(){
       $$('#view-bep [data-k]').forEach(b => b.addEventListener('click', () => {
-        const [oid, ix, ns] = b.dataset.k.split(':');
+        /* Theo mã món, không theo vị trí: đồng bộ có thể đổi thứ tự món trước khi bếp kịp bấm. */
+        const [oid, mid, ns] = b.dataset.k.split(':');
         const o = ORDERS.find(x => x.id === oid);
-        const it = o.items[+ix];
+        const it = o && !o.paid && o.items.find(x => x.mid === mid && ST_RANK[x.st] < ST_RANK[ns]);
+        if(!it){ renderAll(); return; }
         it.st = ns;
         hbApi('kitchen', {orderId: o.id, mid: it.mid, st: ns});
         if(ns === 'xong'){ feedPush('chef', 'green', 'Bếp báo xong: ' + menuById(it.mid).name + ' ×' + it.qty, 'Đơn ' + o.id + ' · ' + banLabel(o.table)); playBell('done'); speakLater(tableSpeak(o.table) + ', món ' + menuById(it.mid).name + ' đã xong.', 800); }
@@ -1194,8 +1209,8 @@
             const m = menuById(it.mid);
             let btn = '';
             if(kitchenReadOnly()) btn = it.st === 'cho' ? '<span class="chip red">Chờ nấu</span>' : it.st === 'nau' ? '<span class="chip brand">Đang nấu</span>' : '<span class="chip green">Đã ra</span>';
-            else if(it.st === 'cho') btn = '<button class="btn btn-brand btn-sm" data-k="' + o.id + ':' + ix + ':nau">Nhận nấu</button>';
-            else if(it.st === 'nau') btn = '<button class="btn btn-green btn-sm" data-k="' + o.id + ':' + ix + ':xong">Ra món</button>';
+            else if(it.st === 'cho') btn = '<button class="btn btn-brand btn-sm" data-k="' + o.id + ':' + it.mid + ':nau">Nhận nấu</button>';
+            else if(it.st === 'nau') btn = '<button class="btn btn-green btn-sm" data-k="' + o.id + ':' + it.mid + ':xong">Ra món</button>';
             else btn = '<span class="chip green">Đã ra</span>';
             return '<div class="k-item' + (it.st === 'xong' ? ' done' : '') + '"><span class="qty">' + it.qty + '×</span><div class="nm"><b>' + esc(m.name) + '</b>' + (it.note ? '<span>' + esc(it.note) + '</span>' : '<span style="color:var(--muted);font-weight:500">Nấu ~' + m.time + ' phút</span>') + '</div>' + btn + '</div>';
           }).join('') + '</div>';
@@ -1272,8 +1287,12 @@
       $('#staffConfirm').addEventListener('click', () => {
         const entries = Object.entries(picked).filter(([,q]) => q > 0);
         if(!entries.length){ toast('Chưa chọn món nào', true); return; }
-        let o = ordersOfTable(tid).slice(-1)[0];
-        if(!o){ o = {id:newOrderId(), table:tid, src: ($('#staffSrc') ? $('#staffSrc').value : 'Tại quán'), at:Date.now(), note:'', paid:false, by: CUR_USER ? CUR_USER.name : '', items:[]}; ORDERS.push(o); }
+        /* Mỗi lượt gọi là 1 đơn riêng của bàn (như khách QR), thanh toán vẫn gộp cả bàn.
+           Sheet giữ mỗi đơn 1 dòng/món nên ghi chung đơn cũ sẽ mất suất: gọi thêm món đã ra thì
+           bếp không thấy, hai máy cùng thêm 1 món thì chỉ còn 1, giá ngày/đêm bị trộn. */
+        const prev = ordersOfTable(tid).slice(-1)[0];
+        const o = {id:newOrderId(), table:tid, src: prev ? prev.src : ($('#staffSrc') ? $('#staffSrc').value : 'Tại quán'), at:Date.now(), note:'', paid:false, by: CUR_USER ? CUR_USER.name : '', items:[]};
+        ORDERS.push(o);
         entries.forEach(([mid, q]) => { const ni = $('#modalRoot [data-noteinp="' + mid + '"]'); const dish = avail.find(m => m.id === mid); o.items.push({mid, qty:q, price: dish ? dish.price : menuById(mid).price, note: ni ? ni.value.trim() : '', st:'cho'}); const m = menuById(mid); if(m) m.sold += q; });
         hbApi('saveorder', {order: o});
         feedPush('receipt', 'brand', 'Đơn ' + o.id + ' · ' + tid.replace('B','Bàn ') + ' thêm món', 'Nhân viên tạo tại quầy');
@@ -1283,7 +1302,7 @@
           '<p style="color:var(--muted);font-size:13.5px;margin:8px 0 0;line-height:1.6">Bấm <b>In phiếu bếp ngay</b> để in phiếu món vừa gọi ra máy in bếp (chỉ in món mới, không in lại món cũ).<br>Điện thoại cũng in được: chọn máy in POS cùng WiFi với quán khi hộp in hiện lên.</p></div>' +
           '<div class="sheet-actions"><button class="btn btn-brand" style="width:100%" id="printNowBtn">' + IC.printer.replace('class="ic"','width="16" height="16"') + ' In phiếu bếp ngay</button>' +
           '<button class="btn btn-ghost" style="width:100%;margin-top:9px" id="backTableBtn">Về chi tiết bàn</button></div>');
-        $('#printNowBtn').addEventListener('click', () => { printKitchen(o.id); });
+        $('#printNowBtn').addEventListener('click', () => printKitchen(o.id, false, () => openTable(tid)));
         $('#backTableBtn').addEventListener('click', () => openTable(tid));
       });
     }
@@ -1293,14 +1312,29 @@
     let payCustId = '', payDiscount = 0, usePtsFlag = false;
     let payVatRate = 8; // VAT chọn lúc thanh toán: 0/8/10% (chốt 15+21/12/2026)
     let payDiscPct = 0; // giảm giá % trên tổng đã gồm VAT, nhân viên nhập lúc thanh toán (chốt 21/12/2026)
-    function openPay(tid){
+    let paySig = '', payTid = '';
+    const payLinesSig = os => JSON.stringify(os.map(o => [o.id, o.items.map(it => [it.mid, it.qty, itemPrice(it)])]));
+    /* Bàn đổi món trong lúc mở màn thanh toán: vẽ lại theo món mới, giữ lựa chọn của thu ngân. */
+    function payRefresh(){
+      if(!$('#payConfirm')) return true; // màn thanh toán đã đóng: không được thu nữa
+      const os = ordersOfTable(payTid);
+      if(!os.length){ closeModal(); toast(banLabel(payTid) + ' đã được thu tiền ở máy khác', true); return true; }
+      if(payLinesSig(os) === paySig) return false;
+      openPay(payTid, {vat: payVatRate, disc: payDiscPct, method: payMethod, cash: cashGiven, cust: payCustId, pts: usePtsFlag, code: payCode});
+      toast(banLabel(payTid) + ' vừa thay đổi món, tổng tiền đã tính lại. Kiểm tra trước khi thu.', true);
+      return true;
+    }
+    function openPay(tid, keep){
       const os = ordersOfTable(tid);
       const sub = tableDue(tid);
+      paySig = payLinesSig(os); payTid = tid;
+      let payDone = false;
       payVatRate = 8; payDiscPct = 0;
       let total = withVATRate(sub, payVatRate);
       payMethod = 'Chuyển khoản'; cashGiven = 0;
       payCustId = ''; payDiscount = 0; usePtsFlag = false;
       payCode = newOrderCode();
+      if(keep){ payVatRate = keep.vat; payDiscPct = keep.disc; payMethod = keep.method; cashGiven = keep.cash; payCustId = keep.cust; usePtsFlag = keep.pts; payCode = keep.code; }
       const methods = [['Tiền mặt','money'],['Chuyển khoản','qr'],['Thẻ','wallet'],['Ghi nợ','receipt']];
       openSheet('<div style="display:flex;align-items:center;gap:10px;position:sticky;top:-20px;background:var(--bg);z-index:6;padding:10px 0 8px;margin-top:-10px"><h3>Thanh toán · ' + tid.replace('B','Bàn ') + '</h3><button class="btn btn-ghost btn-sm" style="margin-left:auto" data-close="1">Đóng</button></div>' +
         '<div style="height:8px"></div>' +
@@ -1359,10 +1393,13 @@
       $$('#payDiscSeg [data-disc]').forEach(b => b.addEventListener('click', () => { payDiscPct = +b.dataset.disc; if(discInp) discInp.value = payDiscPct; syncPay(); }));
       $('#payCust').addEventListener('change', e => { payCustId = e.target.value; syncPay(); });
       $('#payUsePts').addEventListener('change', e => { usePtsFlag = e.target.checked; syncPay(); });
+      if(keep){ if(discInp) discInp.value = payDiscPct; $('#payCust').value = payCustId; $('#payUsePts').checked = usePtsFlag; if(cashGiven) $('#cashIn').value = cashGiven; }
       syncPay();
       $('#payConfirm').addEventListener('click', () => {
+        if(payDone || payRefresh()) return;
         if(payMethod === 'Tiền mặt' && cashGiven && cashGiven < total - Math.round(total * payDiscPct / 100) - payDiscount){ toast('Khách đưa chưa đủ tiền', true); return; }
         if(payMethod === 'Ghi nợ' && !payCustId){ toast('Ghi nợ cần chọn khách hàng thân thiết trước', true); return; }
+        payDone = true; $('#payConfirm').disabled = true;
         finishPay(tid, os, sub, total);
       });
     }
@@ -1379,10 +1416,10 @@
     }
     function finishPay(tid, os, sub, total){
       const discAmt = Math.round(total * payDiscPct / 100);
-      const bill = {id:'HD' + (billSeq++), table:tid, at:Date.now(), total, vatRate: payVatRate, discountPct: payDiscPct, discountAmt: discAmt, method:payMethod, chan: chanOf(os[0]), ptsDiscount: payDiscount || 0,
+      const bill = {id:newBillId(), table:tid, at:Date.now(), total, vatRate: payVatRate, discountPct: payDiscPct, discountAmt: discAmt, method:payMethod, chan: chanOf(os[0]), ptsDiscount: payDiscount || 0,
         code: payCode || newOrderCode(), inAt: os.length ? Math.min.apply(null, os.map(o => o.at)) : Date.now(), outAt: Date.now(),
         by: CUR_USER ? CUR_USER.name : '', custName: payCustId && cusById(payCustId) ? cusById(payCustId).name : '', custTier: payCustId && cusById(payCustId) ? tierOf(cusById(payCustId)).label : ''};
-      BILLS.push(bill);
+      BILLS.push(bill); billsSave();
       /* Backend payOrder_ cần: orders = danh sách mã đơn của bàn, customerId, discount, payMethod
          (bill chỉ là bản in phía khách, id HD… không phải mã đơn). */
       hbApi('payorder', {bill, orders: os.map(o => o.id), customerId: payCustId || '', discount: payDiscount || 0, payMethod: payMethod, total: total - discAmt, vatRate: payVatRate});
@@ -1414,7 +1451,7 @@
         '<div class="bill-sum total" style="border-color:#241A12"><span>TỔNG CỘNG</span><span>' + fmt(total) + '</span></div>' +
         (bill.discountAmt ? '<div class="bill-sum" style="color:var(--green)"><span>Giảm giá ' + bill.discountPct + '%</span><span>−' + fmt(bill.discountAmt) + '</span></div>' : '') +
         ((bill.discountAmt || bill.ptsDiscount) ? (bill.ptsDiscount ? '<div class="bill-sum"><span>Giảm từ điểm tích lũy</span><span>−' + fmt(bill.ptsDiscount) + '</span></div>' : '') + '<div class="bill-sum"><span>Khách trả thực tế</span><span>' + fmt(bill.total - (bill.discountAmt || 0) - bill.ptsDiscount) + '</span></div>' : '') +
-        '<div class="bill-sum"><span>Hình thức</span><span>' + bill.method + (bill.method === 'Tiền mặt' && cashGiven ? ' · khách đưa ' + fmt(cashGiven) + ' · thừa ' + fmt(cashGiven - total) : '') + '</span></div>' +
+        '<div class="bill-sum"><span>Hình thức</span><span>' + bill.method + (bill.method === 'Tiền mặt' && cashGiven ? ' · khách đưa ' + fmt(cashGiven) + ' · thừa ' + fmt(cashGiven - billNet(bill)) : '') + '</span></div>' +
         '<div style="text-align:center;margin-top:14px;color:#857463">Cảm ơn anh/chị đã ghé ' + esc(SHOP.name) + '!<br>Hẹn gặp lại lần sau.</div></div>' +
         '<div class="sheet-actions">' +
           '<div class="paper-row"><span class="lbl">' + IC.printer.replace('class="ic"','width="16" height="16"') + ' In phiếu máy POS · khổ giấy</span><div class="seg"><button data-paper="80"' + (posPaper === 80 ? ' class="active"' : '') + '>80mm</button><button data-paper="58"' + (posPaper === 58 ? ' class="active"' : '') + '>58mm</button></div></div>' +
@@ -1431,7 +1468,7 @@
     try { const pp = parseInt(localStorage.getItem('haibeo_pos_paper'), 10); if(pp === 58 || pp === 80) posPaper = pp; } catch(e){}
     function setPosPaper(v){ posPaper = v; try { localStorage.setItem('haibeo_pos_paper', String(v)); } catch(e){} }
     function posReceiptHTML(bill, os, sub, total, screen){
-      const rows = os.map(o => o.items.map(it => { const m = menuById(it.mid); return '<div class="pr"><span>' + esc(m.name) + '</span><span>' + fmt(itemPrice(it) * it.qty) + '</span></div><div class="pn">' + it.qty + ' x ' + fmt(m.price) + '</div>' + (it.note ? '<div class="pn"><i>(' + esc(it.note) + ')</i></div>' : ''); }).join('')).join('');
+      const rows = os.map(o => o.items.map(it => { const m = menuById(it.mid); return '<div class="pr"><span>' + esc(m.name) + '</span><span>' + fmt(itemPrice(it) * it.qty) + '</span></div><div class="pn">' + it.qty + ' x ' + fmt(itemPrice(it)) + '</div>' + (it.note ? '<div class="pn"><i>(' + esc(it.note) + ')</i></div>' : ''); }).join('')).join('');
       return '<div class="pos' + (posPaper === 58 ? ' w58' : '') + (screen ? ' pos-screen' : '') + '" style="width:' + (posPaper === 58 ? '48mm' : '72mm') + '">' +
           (SHOP.logo ? '<div class="pc"><img src="' + SHOP.logo + '" alt="Logo ' + esc(SHOP.name) + '" style="width:' + (posPaper === 58 ? '24mm' : '30mm') + ';max-height:' + (posPaper === 58 ? '24mm' : '30mm') + ';object-fit:contain"></div>' : '') +
           '<div class="pc shop">' + esc(SHOP.name.toUpperCase()) + '</div>' +
@@ -1894,7 +1931,7 @@
     function rReportDay(){
       const billsTotal = BILLS.reduce((s,b) => s + b.total, 0);
       const rev = todayRevenue();
-      const nBills = 36 + (BILLS.length - 8);
+      const nBills = BILLS.length;
       const maxH = Math.max(1, ...HOUR_REV.map(h => h[1]));
       const W = 640, H = 190, bw = W / HOUR_REV.length;
       const bars = HOUR_REV.map((h, i) => {
@@ -1904,15 +1941,15 @@
           '<text x="' + (i * bw + bw / 2) + '" y="176" text-anchor="middle" font-size="11.5" fill="var(--muted)">' + h[0] + '</text>';
       }).join('');
       const top = [...MENU].sort((a,b) => b.sold * b.price - a.sold * a.price).slice(0,5);
-      const byChan = HB_CHANNELS.map(c => { const bs = BILLS.filter(b => (b.chan || 'Tại quán') === c); return {c, n: bs.length, total: bs.reduce((s,b) => s + b.total, 0)}; }).filter(x => x.n > 0);
-      const byMethod = ['Tiền mặt','Chuyển khoản','Thẻ'].map(mt => ({mt, n: BILLS.filter(b => b.method === mt).length + (mt === 'Chuyển khoản' ? 14 : mt === 'Tiền mặt' ? 12 : 2), total: BILLS.filter(b => b.method === mt).reduce((s,b) => s + b.total, 0) + (mt === 'Chuyển khoản' ? 2610000 : mt === 'Tiền mặt' ? 2145000 : 454000)}));
+      const byChan = HB_CHANNELS.map(c => { const bs = BILLS.filter(b => (b.chan || 'Tại quán') === c); return {c, n: bs.length, total: bs.reduce((s,b) => s + billNet(b), 0)}; }).filter(x => x.n > 0);
+      const byMethod = ['Tiền mặt','Chuyển khoản','Thẻ','Ghi nợ'].map(mt => { const bs = BILLS.filter(b => b.method === mt); return {mt, n: bs.length, total: bs.reduce((s,b) => s + billNet(b), 0)}; });
       $('#view-baocao').innerHTML =
         periodSeg() +
         aiInsightsHTML() +
         '<div class="cards">' +
           '<div class="stat"><div class="lbl">' + IC.money + 'Doanh thu hôm nay</div><div class="val">' + fmt(rev) + '</div><div class="delta">Tính từ hóa đơn thật trong ngày</div></div>' +
           '<div class="stat"><div class="lbl">' + IC.receipt + 'Hóa đơn đã thu</div><div class="val">' + nBills + '</div><div class="delta">gồm cả đơn tại quầy và QR</div></div>' +
-          '<div class="stat"><div class="lbl">' + IC.chart + 'Trung bình / hóa đơn</div><div class="val">' + fmt(Math.round(rev / nBills)) + '</div><div class="delta up">▲ 5,1% so với tuần trước</div></div>' +
+          '<div class="stat"><div class="lbl">' + IC.chart + 'Trung bình / hóa đơn</div><div class="val">' + fmt(nBills ? Math.round(rev / nBills) : 0) + '</div><div class="delta">hóa đơn thu trên máy này</div></div>' +
           '<div class="stat"><div class="lbl">' + IC.fire + 'Phần ăn đã bán</div><div class="val">' + MENU.reduce((s,m) => s + m.sold, 0) + '</div><div class="delta">trên ' + MENU.length + ' món trong thực đơn</div></div>' +
         '</div>' +
         '<div class="grid-2" style="margin-top:16px">' +
@@ -2173,12 +2210,12 @@
         const o = {id:newOrderId(), table:gTable, src:'QR', at:Date.now(), note, paid:false, by:'',
           items: entries.map(([id, q]) => { const base = menuById(id); if(base) base.sold += q; const ni = $('#modalRoot [data-gnote="' + id + '"]'); const cur = curDishOf(id); return {mid:id, qty:q, price: cur ? cur.price : (base ? base.price : 0), note: ni ? ni.value.trim() : '', st:'cho'}; })};
         hbApi('saveorder', {order: o});
-        hbGuestConfirm(o.id);
+        hbGuestTrack(o);
         ORDERS.push(o);
         gCart = {};
         feedPush('receipt', 'brand', 'Đơn ' + o.id + ' · ' + banLabel(gTable), 'Khách quét QR đặt ' + o.items.reduce((s,i) => s + i.qty, 0) + ' món');
         closeModal(); gScreen = 'orders'; renderGuest(); renderNav(); renderBell();
-        toast('Đã gửi đơn ' + o.id + ' vào bếp');
+        toast('Đang gửi đơn ' + o.id + ' vào bếp');
       });
     }
     function renderGuestOrders(root){
@@ -2191,7 +2228,7 @@
       };
       root.innerHTML = '<div style="display:flex;align-items:center;gap:10px;padding:16px 16px 4px"><button class="bell-btn" id="gBackMenu" aria-label="Quay lại menu"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M19 12H5m6-7-7 7 7 7"/></svg></button><div><div style="font-weight:800;font-size:18px">Đơn của tôi · ' + banLabel(gTable) + '</div><div style="font-size:12.5px;color:var(--muted)">Theo dõi món đang nấu theo thời gian thực</div></div></div>' +
         '<div class="g-orders">' +
-        (my.length ? my.map(o => '<div class="g-order-card"><div style="display:flex;align-items:center;gap:8px"><b>' + o.id + '</b><span class="chip ' + orderStatus(o).chip + '">' + orderStatus(o).label + '</span><span style="margin-left:auto;font-size:12.5px;color:var(--muted)">' + timeStr(o.at) + '</span></div>' + stepsFor(o) +
+        (my.length ? my.map(o => '<div class="g-order-card"><div style="display:flex;align-items:center;gap:8px"><b>' + o.id + '</b>' + (HB_OUTBOX['save:' + o.id] ? '<span class="chip amber">Đang gửi, đừng tắt trang</span>' : '<span class="chip ' + orderStatus(o).chip + '">' + orderStatus(o).label + '</span>') + '<span style="margin-left:auto;font-size:12.5px;color:var(--muted)">' + timeStr(o.at) + '</span></div>' + (HB_OUTBOX['save:' + o.id] ? '' : stepsFor(o)) +
           o.items.map(it => { const m = menuById(it.mid); return '<div class="bill-line"><span class="q">' + it.qty + '×</span><span>' + esc(m.name) + '</span><span class="chip ' + (it.st === 'xong' ? 'green' : it.st === 'nau' ? 'blue' : 'red') + '">' + (it.st === 'xong' ? 'Đã ra' : it.st === 'nau' ? 'Đang nấu' : 'Chờ bếp') + '</span><span class="p">' + fmt(itemPrice(it) * it.qty) + '</span></div>'; }).join('') +
           '<div class="bill-sum total"><span>Tổng đơn</span><span>' + fmt(withVAT(orderTotal(o))) + '</span></div></div>').join('')
         : '<div class="g-empty"><div class="big">Chưa có đơn nào</div><p style="margin:0">Quay lại menu và chọn món đầu tiên anh/chị nhé.</p></div>') +
@@ -2204,6 +2241,7 @@
       $('#gBill2').addEventListener('click', guestBill);
     }
     function guestCall(kind){
+      const old = CALLS.findIndex(c => c.table === gTable && Date.now() - c.at > 180000); if(old >= 0) CALLS.splice(old, 1); // quá 3 phút cho gọi lại
       if(CALLS.some(c => c.table === gTable)){ toast(banLabel(gTable) + ' đã gọi — nhân viên đang đến'); return; }
       CALLS.push({table:gTable, at:Date.now(), kind});
       hbApi('callstaff', {table: gTable, kind: kind || 'Gọi nhân viên'}); // đồng bộ về Sheet để máy quầy/bếp nhận được (hành động phía khách, không cần đăng nhập NV)
@@ -2218,7 +2256,7 @@
       const t = TABLES.find(x => x.id === gTable);
       if(!ordersOfTable(gTable).length){ toast('Bàn chưa có đơn để thanh toán', true); return; }
       t.billReq = true;
-      if(!CALLS.some(c => c.table === gTable)){ CALLS.push({table:gTable, at:Date.now(), kind:'Xin thanh toán'}); hbApi('callstaff', {table: gTable, kind: 'Xin thanh toán'}); }
+      if(!CALLS.some(c => c.table === gTable && c.kind === 'Xin thanh toán' && Date.now() - c.at < 180000)){ CALLS.push({table:gTable, at:Date.now(), kind:'Xin thanh toán'}); hbApi('callstaff', {table: gTable, kind: 'Xin thanh toán'}); }
       feedPush('wallet', 'amber', banLabel(gTable) + ' xin thanh toán', 'Tổng tạm tính ' + fmt(withVAT(tableDue(gTable))));
       renderBell();
       toast('Đã gửi yêu cầu — nhân viên sẽ mang hóa đơn ' + fmt(withVAT(tableDue(gTable))) + ' tới bàn');
@@ -2238,14 +2276,7 @@
     function hbSeed(){
       const t = new Date();
       const dOff = n => dstr(new Date(t.getFullYear(), t.getMonth(), t.getDate() - n));
-      const staffSeed = [
-        {id:'NV01', name:'Chị Hoa', role:'Quản lý', dayWage:350000, allow:500000, phone:'0901000001', pin:'1234'},
-        {id:'NV02', name:'Anh Tuấn', role:'Thu ngân', dayWage:250000, allow:500000, phone:'0901000002', pin:'1234'},
-        {id:'NV03', name:'Bạn Mai', role:'Order', dayWage:220000, allow:500000, phone:'0901000003', pin:'1234'},
-        {id:'NV04', name:'Anh Sơn', role:'Bếp', dayWage:300000, allow:500000, phone:'0901000004', pin:'1234'},
-        {id:'NV05', name:'Bạn Linh', role:'Order', dayWage:220000, allow:500000, phone:'0901000005', pin:'1234'},
-        {id:'NV06', name:'Anh Đức', role:'Bếp', dayWage:240000, allow:500000, phone:'0901000006', pin:'1234'}
-      ];
+      const staffSeed = []; // tài khoản chỉ lấy từ Sheet
       const attend = []; // reset 23/12/2026: chấm công từ ngày chạy thử
       return {
         ings: [
@@ -2285,7 +2316,7 @@
     }
     function hbLoad(){ try { const raw = localStorage.getItem(HB_KEY); if(raw){ const d = JSON.parse(raw); if(d && d.ings && d.customers) return d; } } catch(e){} return null; }
     let HB = hbLoad() || hbSeed();
-    function hbSave(){ try { localStorage.setItem(HB_KEY, JSON.stringify(HB)); } catch(e){} }
+    function hbSave(){ try { localStorage.setItem(HB_KEY, JSON.stringify(HB)); } catch(e){ hbStoreWarn(); } }
     if(!Array.isArray(HB.spiceLog)) HB.spiceLog = [];
     /* Reset chạy thử 23/12/2026: máy đã dùng app trước đó tự xóa dữ liệu vận hành local
        (khách mẫu, sổ quỹ, chấm công, kiểm kê gia vị, tồn kho) đúng 1 lần; giữ nhân viên,
@@ -2575,7 +2606,7 @@
         const data = {name, role: $('#sfRole').value, dayWage: parseInt($('#sfWage').value, 10) || 0, allow: parseInt($('#sfAllow').value, 10) || 0, phone: $('#sfPhone').value.trim(), pin: $('#sfPin').value.trim() || '1234'};
         let obj = s;
         if(s) Object.assign(s, data); else { obj = Object.assign({id: 'NV' + String(HB.seq.staff++).padStart(2, '0')}, data); HB.staff.push(obj); }
-        hbSave(); hbStaffPush(obj); closeModal(); renderAll(); toast('Đã lưu nhân viên ' + name + ' — tài khoản đã đồng bộ lên Google Sheet, nhân viên mở app trên máy của mình (tải lại trang) là đăng nhập được');
+        obj._dirty = 1; hbSave(); hbStaffPush(obj); closeModal(); renderAll(); toast('Đã lưu nhân viên ' + name + ' — tài khoản đã đồng bộ lên Google Sheet, nhân viên mở app trên máy của mình (tải lại trang) là đăng nhập được');
       });
     }
 
@@ -2607,10 +2638,10 @@
        mỗi lượt poll đối chiếu Sheet, chưa thấy đơn (hoặc thiếu món/chưa thanh toán) thì
        TỰ GỬI LẠI sau 8 giây, lặp tới khi Sheet xác nhận. Hộp thư lưu localStorage nên
        tải lại trang giữa chừng vẫn gửi tiếp. saveorder/payorder phía Sheet đều idempotent. */
-    const HB_BUILD = '20261227-2135';
+    const HB_BUILD = '20261228-1000';
     let HB_OUTBOX = {};
     try { HB_OUTBOX = JSON.parse(localStorage.getItem('haibeo_outbox') || '{}') || {}; } catch(e){ HB_OUTBOX = {}; }
-    function hbOutboxSave(){ try { localStorage.setItem('haibeo_outbox', JSON.stringify(HB_OUTBOX)); } catch(e){} }
+    function hbOutboxSave(){ try { localStorage.setItem('haibeo_outbox', JSON.stringify(HB_OUTBOX)); } catch(e){ hbStoreWarn(); } }
     function hbOutboxAdd(key, entry){
       const old = HB_OUTBOX[key];
       HB_OUTBOX[key] = Object.assign({}, entry, {since: old ? old.since : Date.now(), lastTry: Date.now(), warned: old ? old.warned : false});
@@ -2663,14 +2694,25 @@
           toast('Đã bỏ 1 đơn trống kẹt trong máy này', true);
           return;
         }
-        if(Date.now() - e.since > 120000 && e.kind === 'save' && srvOrders[e.order.id] && (srvQty[e.order.id] || 0) > 0){
+        /* Đơn đã thanh toán trên Sheet thì backend không nhận thêm món, gửi lại vô ích.
+           Tách phần Sheet chưa có thành đơn mới của bàn để không mất món, không mất tiền. */
+        if(e.kind === 'save' && srvOrders[e.order.id] && srvOrders[e.order.id].TrangThai === 'thanhtoan' && (srvQty[e.order.id] || 0) > 0){
           delete HB_OUTBOX[key]; dirty = true;
-          toast('Đơn ' + e.order.id + ' đã có trên hệ thống, app lấy bản hệ thống', true);
+          const local = ORDERS.find(o => o.id === e.order.id);
+          if((local && local.paid) || hbPayPending(e.order.id)) return; // máy này đã thu đủ cả phần đó
+          const have = {}; (data.details || []).forEach(d => { if(d.MaDon === e.order.id) have[d.MaMon] = (have[d.MaMon] || 0) + (Number(d.SoLuong) || 0); });
+          const miss = [];
+          e.order.items.forEach(it => { const used = Math.min(have[it.mid] || 0, it.qty); have[it.mid] = (have[it.mid] || 0) - used; if(it.qty > used) miss.push(Object.assign({}, it, {qty: it.qty - used, printedQty: 0})); });
+          if(!miss.length) return;
+          if(local) local.paid = true;
+          const extra = Object.assign({}, e.order, {id: newOrderId(), at: Date.now(), paid: false, items: miss});
+          ORDERS.push(extra); hbApi('saveorder', {order: extra});
+          toast(banLabel(extra.table) + ' đã thu tiền nhưng còn món chưa tính, app tách thành đơn mới. Kiểm tra lại với khách.', true);
           return;
         }
         if(Date.now() - e.lastTry >= 15000){
           e.lastTry = Date.now(); e.tries = (e.tries || 0) + 1; dirty = true;
-          if(e.kind === 'save') hbSendRaw('saveorder', {order: e.order});
+          if(e.kind === 'save'){ hbSendRaw('saveorder', {order: e.order}); if(e.tries >= 3 && !srvOrders[e.order.id]) hbFixIdClash(); }
           else {
             // Đơn chưa lên Sheet thì thanh toán gửi trước cũng bị Sheet bỏ qua → đẩy đơn lên trước
             (e.payload.orders || []).forEach(id => {
@@ -2687,22 +2729,63 @@
       });
       if(dirty) hbOutboxSave();
     }
-    /* Khách QR không chạy poll nhân viên: tự đối chiếu đơn vừa gửi với Sheet,
-       chưa thấy thì gửi lại (tối đa ~1 phút) để đơn không mất khi rớt mạng. */
-    function hbGuestConfirm(orderId, tries){
-      tries = tries || 0;
-      if(tries > 12 || !HB_OUTBOX['save:' + orderId]) return;
-      setTimeout(() => {
-        hbApiGet('poll', {}).then(r => {
-          if(r && r.ok) hbOutboxCheck(r);
-          if(HB_OUTBOX['save:' + orderId]) hbGuestConfirm(orderId, tries + 1);
-        }).catch(() => hbGuestConfirm(orderId, tries + 1));
-      }, 5000);
+    /* Bản cũ đánh số đơn lại từ đầu mỗi lần tải trang nên mã có thể trùng 1 đơn cũ đã thanh toán:
+       Sheet không nhận, máy gửi lại mãi. Cùng mã mà khác giờ tạo = trùng mã → cấp mã mới rồi gửi lại. */
+    let hbClashAt = 0;
+    function hbFixIdClash(){
+      if(QR_GUEST || Date.now() - hbClashAt < 60000) return;
+      hbClashAt = Date.now();
+      hbApiGet('getdata').then(j => {
+        const rows = (j && j.data && j.data.orders) || [];
+        Object.keys(HB_OUTBOX).forEach(key => {
+          const e = HB_OUTBOX[key]; if(!e || e.kind !== 'save') return;
+          const oldId = e.order.id, row = rows.find(x => x.MaDon === oldId), t = row ? Date.parse(row.ThoiGian) : NaN;
+          if(isNaN(t) || Math.abs(t - e.order.at) < 60000) return;
+          const id = newOrderId(), local = ORDERS.find(o => o.id === oldId);
+          if(local) local.id = id;
+          delete HB_OUTBOX[key];
+          Object.keys(HB_OUTBOX).forEach(pk => { const p = HB_OUTBOX[pk]; if(p.kind !== 'pay' || p.payload.orders.indexOf(oldId) < 0) return; p.payload.orders = p.payload.orders.map(x => x === oldId ? id : x); delete HB_OUTBOX[pk]; HB_OUTBOX['pay:' + p.payload.orders.join(',')] = p; });
+          e.order.id = id;
+          hbApi('saveorder', {order: e.order});
+          toast('Đơn kẹt ' + oldId + ' của ' + banLabel(e.order.table) + ' bị trùng mã cũ, đã gửi lại với mã ' + id, true);
+        });
+        hbOutboxSave(); renderAll();
+      }).catch(() => {});
+    }
+    /* Đơn máy này đã thu tiền nhưng Sheet chưa xác nhận: không được hiện lại thành còn nợ. */
+    function hbPayPending(id){ return Object.values(HB_OUTBOX).some(e => e.kind === 'pay' && (e.payload.orders || []).indexOf(id) >= 0); }
+    /* Khách QR không chạy poll nhân viên: tự đối chiếu đơn của mình với Sheet cho tới khi
+       xác nhận xong (giãn dần 5 → 30 giây), và cập nhật trạng thái khi đang xem "Đơn của tôi". */
+    let HB_GUEST_ORDERS = [];
+    try { HB_GUEST_ORDERS = (JSON.parse(localStorage.getItem('haibeo_guest_orders') || '[]') || []).filter(x => Date.now() - x.at < 12 * 3600000); } catch(e){}
+    let hbGuestTimer = null, hbGuestTries = 0, hbGuestBusy = false;
+    const hbGuestPending = () => Object.keys(HB_OUTBOX).length > 0;
+    function hbGuestTrack(o){
+      HB_GUEST_ORDERS.push({id: o.id, at: o.at});
+      try { localStorage.setItem('haibeo_guest_orders', JSON.stringify(HB_GUEST_ORDERS)); } catch(e){}
+      hbGuestTries = 0; hbGuestSchedule();
+    }
+    function hbGuestSchedule(){
+      clearTimeout(hbGuestTimer);
+      hbGuestTimer = setTimeout(hbGuestTick, hbGuestPending() ? Math.min(30000, 5000 * (1 + hbGuestTries / 4)) : 20000);
+    }
+    function hbGuestTick(){
+      const mine = {}; HB_GUEST_ORDERS.forEach(x => { mine[x.id] = 1; });
+      const watching = gScreen === 'orders' && HB_GUEST_ORDERS.length && !document.hidden;
+      if(!SHOP.apiUrl || hbGuestBusy || !(hbGuestPending() || watching)){ hbGuestSchedule(); return; }
+      hbGuestBusy = true; hbGuestTries++;
+      hbApiGet('poll', {}).then(r => {
+        if(!r || !r.ok) return;
+        hbOutboxCheck(r);
+        /* Chỉ lấy đơn của chính máy này, không đưa đơn/lời gọi của bàn khác vào máy khách. */
+        hbMergeRemote({orders: (r.orders || []).filter(o => mine[o.MaDon]), details: (r.details || []).filter(d => mine[d.MaDon])});
+        if(guestActive() && gScreen === 'orders') renderGuest();
+      }).catch(() => {}).then(() => { hbGuestBusy = false; hbGuestSchedule(); });
     }
     /* Mở app: đơn còn trong hộp thư mà chưa có trong danh sách thì khôi phục + gửi lại ngay. */
     function hbOutboxRestore(){
       Object.values(HB_OUTBOX).forEach(e => {
-        if(e.kind === 'save' && e.order && !ORDERS.some(o => o.id === e.order.id)) ORDERS.push(e.order);
+        if(e.kind === 'save' && e.order && !ORDERS.some(o => o.id === e.order.id)) ORDERS.push(Object.assign(JSON.parse(JSON.stringify(e.order)), {paid: hbPayPending(e.order.id)}));
       });
     }
     /* ===== TÀI KHOẢN NHÂN VIÊN — ĐỒNG BỘ 2 CHIỀU VỚI GOOGLE SHEET (chốt 09/12 chiều) =====
@@ -2722,13 +2805,13 @@
       return hbApiGet('config').then(r => {
         if(!r || !r.ok || !Array.isArray(r.config)) return false;
         const kv = {}; r.config.forEach(row => { if(row.Khoa) kv[row.Khoa] = row.GiaTri; });
-        if(kv.AppBuild && typeof HB_BUILD !== 'undefined' && String(kv.AppBuild) !== HB_BUILD && !document.getElementById('hbUpdateBar')){
+        if(kv.AppBuild && typeof HB_BUILD !== 'undefined' && String(kv.AppBuild) > HB_BUILD && !document.getElementById('hbUpdateBar')){
           const bar = document.createElement('div'); bar.id = 'hbUpdateBar';
           bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;background:#b91c1c;color:#fff;padding:14px 16px;border-radius:14px;font-weight:700;display:flex;gap:12px;align-items:center;justify-content:space-between;box-shadow:0 10px 30px rgba(0,0,0,.35)';
           bar.innerHTML = '<span>App có bản mới — máy này đang chạy bản cũ, dễ lỗi đồng bộ.</span>';
           const btn = document.createElement('button'); btn.textContent = 'Tải lại ngay';
           btn.style.cssText = 'background:#fff;color:#b91c1c;border:0;border-radius:10px;padding:10px 16px;font-weight:800;cursor:pointer;white-space:nowrap';
-          btn.onclick = () => location.reload();
+          btn.onclick = () => location.replace(location.pathname + '?v=' + encodeURIComponent(kv.AppBuild) + location.hash); // đổi địa chỉ để thoát bản trình duyệt lưu sẵn
           bar.appendChild(btn); document.body.appendChild(bar);
         }
         let changed = false;
@@ -2773,31 +2856,26 @@
           dayWage: Number(r.LuongNgay) || 0, allow: Number(r.PhuCapThang) || 0,
           pin: String(r.PIN == null || r.PIN === '' ? '1234' : r.PIN).replace(/^'/, '')
         }));
-        // GỘP theo Ma: Sheet là gốc, nhưng ô SĐT/PIN nào Sheet đang TRỐNG mà máy này có thì giữ của máy
-        // này và đẩy bổ sung lên Sheet — tránh kéo Sheet về làm mất SĐT của các tài khoản mẫu cũ (NV01–06
-        // trong Sheet chưa có SĐT) khiến cả quán không đăng nhập được bằng SĐT nữa.
-        sheetStaff.forEach(ss => {
-          const loc = HB.staff.find(s => s.id === ss.id);
-          if(loc){
-            let gap = false;
-            if(!ss.phone && loc.phone){ ss.phone = loc.phone; gap = true; }
-            if((!ss.pin || ss.pin === '1234') && loc.pin && loc.pin !== ss.pin){ ss.pin = loc.pin; gap = true; }
-            if(gap) hbStaffPush(ss);
-          }
+        /* Sheet là gốc. Chỉ đẩy ngược lên những tài khoản vừa tạo/sửa TRÊN MÁY NÀY mà Sheet chưa nhận
+           (_dirty); đẩy mọi khác biệt sẽ làm tài khoản đã xóa sống lại và PIN đã đổi quay về PIN cũ. */
+        sheetStaff.forEach(ss => { if(!ss.phone){ const loc = HB.staff.find(s => s.id === ss.id); if(loc && loc.phone) ss.phone = loc.phone; } }); // Sheet trống SĐT thì giữ SĐT máy này để còn đăng nhập được
+        HB.staff.filter(s => s._dirty).forEach(loc => {
+          const i = sheetStaff.findIndex(x => x.id === loc.id);
+          if(i >= 0 && ['name', 'role', 'phone', 'pin', 'dayWage', 'allow'].every(k => String(sheetStaff[i][k]) === String(loc[k] || (k === 'dayWage' || k === 'allow' ? 0 : '')))) return;
+          hbStaffPush(loc);
+          if(i >= 0) sheetStaff[i] = loc; else sheetStaff.push(loc);
         });
-        // Tài khoản máy này có mà Sheet chưa có hẳn (tạo lúc mất mạng) → đẩy lên và giữ lại.
-        const localOnly = HB.staff.filter(s => s.phone && !sheetStaff.some(x => x.id === s.id) && !sheetStaff.some(x => x.phone === s.phone));
-        localOnly.forEach(s => { hbStaffPush(s); sheetStaff.push(s); });
         HB.staff = sheetStaff;
         sheetStaff.forEach(s => { const n = parseInt(String(s.id).replace(/\D/g, ''), 10); if(n && n >= HB.seq.staff) HB.seq.staff = n + 1; });
         hbSave();
-        if(CUR_USER){ const me = HB.staff.find(s => s.id === CUR_USER.id); if(me) CUR_USER = me; }
+        if(CUR_USER){ const me = HB.staff.find(s => s.id === CUR_USER.id); if(me) CUR_USER = me; else { hbLogout(); toast('Tài khoản này đã bị xóa khỏi hệ thống', true); } }
         if(typeof syncAI === 'function') syncAI();
         return true;
       }).catch(() => { hbStaffPullBusy = false; return false; });
     }
-    hbPullStaff();
-    setInterval(hbPullStaff, 180000);
+    /* Máy khách quét QR không cần danh sách nhân viên. */
+    if(!/ban=[A-Za-z0-9]{2,6}/i.test(location.hash || '')){ hbPullStaff(); setInterval(hbPullStaff, 180000); }
+    else { try { if(!localStorage.getItem('haibeo_user') && HB.staff.length){ HB.staff = []; hbSave(); } } catch(e){} }
     hbPullMenuConfig();
     setInterval(hbPullMenuConfig, 300000);
     /* ================== ĐỒNG BỘ ĐA THIẾT BỊ — POLLING PHÍA QUẢN TRỊ ==================
@@ -2831,19 +2909,23 @@
       const timer = ctl ? setTimeout(() => ctl.abort(), 12000) : null;
       return fetch(url, ctl ? {method: 'GET', signal: ctl.signal} : {method: 'GET'}).then(r => r.json()).then(j => { if(timer) clearTimeout(timer); return j; }, e => { if(timer) clearTimeout(timer); throw e; });
     }
+    const hbClean = v => String(v == null ? '' : v).replace(/[<>"'&`]/g, ''); // bỏ ký tự thẻ HTML trong dữ liệu nhận về
+    /* Bếp bấm trạng thái / in phiếu mà rớt mạng thì Sheet thấp hơn máy này: gửi lại, tối đa 15 giây/lần. */
+    const HB_RESENT = {};
+    function hbHeal(key, action, payload){ if(Date.now() - (HB_RESENT[key] || 0) < 15000) return; HB_RESENT[key] = Date.now(); hbSendRaw(action, payload); }
     function hbMergeRemote(data){
       let changed = false;
       const detailsByOrder = {};
       (data.details || []).forEach(d => { const arr = (detailsByOrder[d.MaDon] = detailsByOrder[d.MaDon] || []); const ex = arr.find(x => x.MaMon === d.MaMon); if(ex){ ex.SoLuong = (Number(ex.SoLuong) || 0) + (Number(d.SoLuong) || 0); ex.DaIn = Math.max(Number(ex.DaIn) || 0, Number(d.DaIn) || 0); } else arr.push(Object.assign({}, d)); });
       (data.orders || []).forEach(row => {
-        const id = row.MaDon; if(!id) return;
+        const id = row.MaDon; if(!id || hbClean(id) !== String(id)) return;
         const serverPaid = row.TrangThai === 'thanhtoan';
         const dets = detailsByOrder[id] || [];
         const local = ORDERS.find(o => o.id === id);
         if(!local){
           const items = [];
           dets.forEach(d => { if(menuById(d.MaMon)) items.push({mid: d.MaMon, qty: Number(d.SoLuong) || 1, price: Number(d.DonGia) || undefined, note: d.GhiChu || '', st: hbSrvItemSt(d) || 'cho', printedQty: Number(d.DaIn) || 0}); });
-          ORDERS.push({id: id, table: row.Ban || '', src: row.Kenh || 'Tại quán', at: Date.parse(row.ThoiGian) || Date.now(), note: row.GhiChu || '', paid: serverPaid, by: '', items: items});
+          ORDERS.push({id: id, table: hbClean(row.Ban), src: hbClean(row.Kenh) || 'Tại quán', at: Date.parse(row.ThoiGian) || Date.now(), note: row.GhiChu || '', paid: serverPaid || hbPayPending(id), by: '', items: items});
           changed = true;
           return;
         }
@@ -2872,18 +2954,19 @@
           srvItems.forEach(si => {
             const li = local.items.find(it => it.mid === si.mid);
             if(li){
-              si.printedQty = Math.max(si.printedQty, li.printedQty || 0);
-              if(ST_RANK[li.st] > ST_RANK[si.st]) si.st = li.st;
+              if((li.printedQty || 0) > si.printedQty){ si.printedQty = li.printedQty; hbHeal('in:' + id + si.mid, 'printmark', {orderId: id, items: [{mid: si.mid, printedQty: li.printedQty}]}); }
+              if(ST_RANK[li.st] > ST_RANK[si.st]){ si.st = li.st; hbHeal('st:' + id + si.mid + li.st, 'kitchen', {orderId: id, mid: si.mid, st: li.st}); }
             }
           });
-          const before = JSON.stringify(local.items.map(it => [it.mid, it.qty, it.st, it.printedQty || 0]));
-          const after = JSON.stringify(srvItems.map(it => [it.mid, it.qty, it.st, it.printedQty || 0]));
+          const before = JSON.stringify(local.items.map(it => [it.mid, it.qty, it.st, it.printedQty || 0, it.note || '', it.price || 0]));
+          const after = JSON.stringify(srvItems.map(it => [it.mid, it.qty, it.st, it.printedQty || 0, it.note || '', it.price || 0]));
           if(before !== after){ local.items = srvItems; changed = true; }
         }
       });
       (data.calls || []).forEach(c => {
         if(!c.id || HB_SEEN_CALLS[c.id]) return;
         HB_SEEN_CALLS[c.id] = 1;
+        c.table = hbClean(c.table); c.kind = hbClean(c.kind);
         if(CALLS.some(x => x.rid === c.id)) return;
         CALLS.push({table: c.table, at: c.at || Date.now(), kind: c.kind || 'Gọi nhân viên', rid: c.id});
         feedPush('bell', 'red', String(c.table || '').replace('B', 'Bàn ') + ' gọi nhân viên', 'Khách bấm nút gọi trên điện thoại');
@@ -2894,7 +2977,12 @@
         changed = true;
       });
       if(data.serverTime) HB_POLL_SINCE = data.serverTime;
-      if(changed && !guestActive()) renderAll();
+      if(changed && !guestActive()){
+        renderNav(); renderBell();
+        /* Chỉ vẽ lại màn hình có dữ liệu đơn, không xóa ô đang nhập ở Thiết lập, Kho, Khách... */
+        if(['tongquan', 'ban', 'bep', 'don', 'baocao'].indexOf(curView) >= 0) renderView();
+        payRefresh();
+      }
     }
     function hbSyncUI(state){
       const dot = document.getElementById('syncDot'), txt = document.getElementById('syncTxt');
@@ -2943,7 +3031,7 @@
     }
     function openLogin(){
       openSheet('<div style="display:flex;align-items:center;gap:10px"><h3>Đăng nhập nhân viên</h3><button class="btn btn-ghost btn-sm" style="margin-left:auto" data-close="1">Đóng</button></div>' +
-        '<p style="color:var(--muted);font-size:13.5px;margin:4px 0 12px">Đăng nhập bằng SĐT + PIN cá nhân. Phân quyền: <b>Quản lý</b> xem tất cả · <b>Thu ngân</b> dùng các mục vận hành · <b>Order</b> chỉ vào Bàn + Đơn hàng (gọi món, báo bếp, báo thanh toán) · <b>Bếp</b> chỉ vào màn hình Bếp. (Demo: mọi PIN mẫu đều là 1234.)</p>' +
+        '<p style="color:var(--muted);font-size:13.5px;margin:4px 0 12px">Đăng nhập bằng SĐT + PIN cá nhân. Phân quyền: <b>Quản lý</b> xem tất cả · <b>Thu ngân</b> dùng các mục vận hành · <b>Order</b> chỉ vào Bàn + Đơn hàng (gọi món, báo bếp, báo thanh toán) · <b>Bếp</b> chỉ vào màn hình Bếp.</p>' +
         '<div class="field"><label>Số điện thoại</label><input id="lgPhone" inputmode="numeric" placeholder="Ví dụ: 0901000001"></div>' +
         '<div class="field"><label>PIN</label><input id="lgPin" type="password" inputmode="numeric" placeholder="****"></div>' +
         '<div class="sheet-actions"><button class="btn btn-brand" style="width:100%" id="lgGo">Đăng nhập</button></div>' +
@@ -2996,17 +3084,34 @@
     try { SHOP.bank = localStorage.getItem('haibeo_bank') || SHOP.bank; SHOP.bankAcc = localStorage.getItem('haibeo_bankacc') || SHOP.bankAcc; SHOP.bankHolder = localStorage.getItem('haibeo_bankholder') || SHOP.bankHolder; SHOP.wifi = localStorage.getItem('haibeo_wifi') || ''; } catch(e){}
     /* ---- In phiếu bếp (không giá) — dùng chung luồng in POS của quán ---- */
     function kitchenNewItems(o){ return o.items.map(it => ({it, n: it.qty - (it.printedQty || 0)})).filter(x => x.n > 0); }
-    function printKitchen(oid, forceAll){
-      const o = ORDERS.find(x => x.id === oid); if(!o) return false;
-      const fresh = forceAll ? o.items.map(it => ({it, n: it.qty})) : kitchenNewItems(o);
-      if(!fresh.length){ toast('Đơn ' + o.id + ' không có món mới chưa in phiếu bếp'); return false; }
-      const isExtra = !forceAll && o.items.some(it => (it.printedQty || 0) > 0);
-      const rows = fresh.map(x => '<div class="pr"><span>' + x.n + ' x ' + esc(menuById(x.it.mid).name) + '</span></div>' + (x.it.note ? '<div class="pn">(' + esc(x.it.note) + ')</div>' : '')).join('');
-      $('#posArea').innerHTML = '<div class="pos' + (posPaper === 58 ? ' w58' : '') + '" style="width:' + (posPaper === 58 ? '48mm' : '72mm') + '"><div class="pc ttl">PHIẾU BẾP' + (isExtra ? ' · MÓN GỌI THÊM' : '') + '</div><div class="pr"><span>' + banLabel(o.table) + '</span><span>' + o.id + '</span></div><div class="pr"><span>' + timeStr(o.at) + ' · ' + new Date(o.at).toLocaleDateString('vi-VN') + '</span><span>' + chanOf(o) + '</span></div><div class="phr"></div>' + rows + (o.note ? '<div class="phr"></div><div class="pn">Ghi chú cả đơn: ' + esc(o.note) + '</div>' : '') + '<div class="phr"></div><div class="pc">' + esc(SHOP.name) + '</div></div>';
+    /* Trình duyệt không cho biết máy in đã ra giấy hay bị hủy/hết giấy, nên chỉ đánh dấu
+       "đã in" khi nhân viên bấm xác nhận. Chưa xác nhận thì món vẫn nằm trong phiếu lần sau. */
+    function printKitchen(oids, forceAll, onDone){
+      const slips = [].concat(oids).map(id => ORDERS.find(x => x.id === id)).filter(Boolean)
+        .map(o => ({o, fresh: forceAll ? o.items.map(it => ({it, n: it.qty})) : kitchenNewItems(o)})).filter(x => x.fresh.length);
+      if(!slips.length){ toast('Không có món mới chưa in phiếu bếp'); return false; }
+      const marks = slips.map(x => ({oid: x.o.id, items: x.o.items.map(it => ({mid: it.mid, printedQty: it.qty}))}));
+      $('#posArea').innerHTML = slips.map((x, i) => {
+        const o = x.o;
+        const isExtra = !forceAll && (o.items.some(it => (it.printedQty || 0) > 0) || ordersOfTable(o.table).some(y => y.at < o.at));
+        const rows = x.fresh.map(f => '<div class="pr"><span>' + f.n + ' x ' + esc(menuById(f.it.mid).name) + '</span></div>' + (f.it.note ? '<div class="pn">(' + esc(f.it.note) + ')</div>' : '')).join('');
+        return '<div class="pos' + (posPaper === 58 ? ' w58' : '') + '" style="width:' + (posPaper === 58 ? '48mm' : '72mm') + (i ? ';page-break-before:always' : '') + '"><div class="pc ttl">PHIẾU BẾP' + (isExtra ? ' · MÓN GỌI THÊM' : '') + '</div><div class="pr"><span>' + banLabel(o.table) + '</span><span>' + o.id + '</span></div><div class="pr"><span>' + timeStr(o.at) + ' · ' + new Date(o.at).toLocaleDateString('vi-VN') + '</span><span>' + chanOf(o) + '</span></div><div class="phr"></div>' + rows + (o.note ? '<div class="phr"></div><div class="pn">Ghi chú cả đơn: ' + esc(o.note) + '</div>' : '') + '<div class="phr"></div><div class="pc">' + esc(SHOP.name) + '</div></div>';
+      }).join('');
       $('#pageRule').textContent = '@media print{@page{size:' + posPaper + 'mm auto;margin:0}}';
-      o.items.forEach(it => { it.printedQty = it.qty; });
-      hbApi('printmark', {orderId: o.id, items: o.items.map(it => ({mid: it.mid, printedQty: it.qty}))});
       window.print();
+      if(forceAll) return true; // in lại bản đã in: không có gì để đánh dấu
+      openSheet('<div style="text-align:center;padding:8px 0 2px"><div class="big" style="font-size:19px;font-weight:800">Phiếu bếp đã ra giấy chưa?</div><p style="color:var(--muted);font-size:13.5px;margin:8px 0 0">Chưa ra giấy thì món vẫn được giữ lại để in lần sau.</p></div>' +
+        '<div class="sheet-actions"><button class="btn btn-brand" style="width:100%" id="kpOk">Đã ra giấy</button><div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:9px"><button class="btn btn-ghost" id="kpAgain">In lại</button><button class="btn btn-ghost" data-close="1">Để in sau</button></div></div>');
+      $('#kpAgain').addEventListener('click', () => { closeModal(); printKitchen(oids, forceAll, onDone); });
+      $('#kpOk').addEventListener('click', () => {
+        marks.forEach(m => {
+          const box = HB_OUTBOX['save:' + m.oid]; // đơn còn chờ gửi: ghi cả vào bản chờ để gửi lại không mất dấu
+          [ORDERS.find(x => x.id === m.oid), box && box.order].filter(Boolean).forEach(o => m.items.forEach(k => { const it = o.items.find(x => x.mid === k.mid); if(it) it.printedQty = Math.max(it.printedQty || 0, k.printedQty); }));
+          hbApi('printmark', {orderId: m.oid, items: m.items});
+        });
+        hbOutboxSave(); closeModal(); renderAll();
+        if(onDone) onDone();
+      });
       return true;
     }
     /* ---- Lọc báo cáo theo bàn / nhân viên / món + xuất CSV ---- */
@@ -3278,13 +3383,13 @@
       return isNaN(n) ? String(t || '') : 'Bàn ' + n;
     }
     function newOrderSpeakText(newKeys){
-      // newKeys: mảng khóa 'mãĐơn:vịTríMón' vừa phát hiện — gom theo đơn/bàn, tối đa 4 món đọc tên mỗi bàn
+      // newKeys: mảng khóa 'mãĐơn:mãMón' vừa phát hiện — gom theo đơn/bàn, tối đa 4 món đọc tên mỗi bàn
       try {
         const byOrder = {};
         (newKeys || []).forEach(k => {
-          const cut = k.lastIndexOf(':'); const oid = k.slice(0, cut); const idx = +k.slice(cut + 1);
+          const cut = k.lastIndexOf(':'); const oid = k.slice(0, cut); const mid = k.slice(cut + 1);
           const o = ORDERS.find(x => x.id === oid); if(!o) return;
-          const it = o.items[idx]; if(!it) return;
+          const it = o.items.find(x => x.mid === mid); if(!it) return;
           (byOrder[oid] = byOrder[oid] || {table: o.table, list: []}).list.push(it.qty + ' ' + menuById(it.mid).name);
         });
         const parts = Object.keys(byOrder).map(oid => {
@@ -3296,11 +3401,11 @@
         return parts.length ? 'Đơn mới. ' + parts.join('. ') + '.' : '';
       } catch(e){ return ''; }
     }
-    /* --- Watcher đơn mới: snapshot các món đang chờ bếp (st = 'cho'), khóa = mã đơn:vị trí món --- */
+    /* --- Watcher đơn mới: snapshot các món đang chờ bếp (st = 'cho'), khóa = mã đơn:mã món --- */
     const KW = { prev: null, fresh: {} }; // fresh[key] = {t0, repeats, acked}
     function kwPending(){
       const m = {};
-      activeOrders().forEach(o => o.items.forEach((it, ix) => { if(it.st === 'cho') m[o.id + ':' + ix] = o.id; }));
+      activeOrders().forEach(o => o.items.forEach(it => { if(it.st === 'cho') m[o.id + ':' + it.mid] = o.id; }));
       return m;
     }
     function kwHasUnacked(){ return Object.keys(KW.fresh).some(k => !KW.fresh[k].acked); }
@@ -3391,7 +3496,7 @@
     // Nếu mở trang bằng link QR (#ban=B05) → vào thẳng phía khách của bàn đó (khóa cứng QR_GUEST)
     const mh = (location.hash || '').match(/ban=([A-Za-z0-9]{2,6})/i);
     go('tongquan');
-    if(mh && TABLES.some(t => t.id === mh[1].toUpperCase())){ QR_GUEST = true; openGuest(mh[1].toUpperCase()); }
+    if(mh && TABLES.some(t => t.id === mh[1].toUpperCase())){ QR_GUEST = true; openGuest(mh[1].toUpperCase()); hbGuestSchedule(); window.addEventListener('online', hbGuestTick); }
     // Cổng đăng nhập bắt buộc: gắn nút + phím Enter, rồi xét cổng (khách QR bỏ qua nhờ QR_GUEST)
     const gGo = $('#gateGo'); if(gGo) gGo.addEventListener('click', () => hbGateLogin(false));
     const gPin = $('#gatePin'); if(gPin) gPin.addEventListener('keydown', e => { if(e.key === 'Enter') hbGateLogin(); });
