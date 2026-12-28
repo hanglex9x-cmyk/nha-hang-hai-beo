@@ -2638,7 +2638,7 @@
        mỗi lượt poll đối chiếu Sheet, chưa thấy đơn (hoặc thiếu món/chưa thanh toán) thì
        TỰ GỬI LẠI sau 8 giây, lặp tới khi Sheet xác nhận. Hộp thư lưu localStorage nên
        tải lại trang giữa chừng vẫn gửi tiếp. saveorder/payorder phía Sheet đều idempotent. */
-    const HB_BUILD = '20261228-1000';
+    const HB_BUILD = '20261228-1030';
     let HB_OUTBOX = {};
     try { HB_OUTBOX = JSON.parse(localStorage.getItem('haibeo_outbox') || '{}') || {}; } catch(e){ HB_OUTBOX = {}; }
     function hbOutboxSave(){ try { localStorage.setItem('haibeo_outbox', JSON.stringify(HB_OUTBOX)); } catch(e){ hbStoreWarn(); } }
@@ -2844,9 +2844,9 @@
       ]});
     }
     function hbPullStaff(){
-      if(!SHOP.apiUrl || hbStaffPullBusy || typeof fetch !== 'function') return Promise.resolve(false);
-      hbStaffPullBusy = true;
-      return fetch(SHOP.apiUrl + '?action=getdata').then(r => r.json()).then(j => {
+      if(!SHOP.apiUrl || typeof fetch !== 'function') return Promise.resolve(false);
+      if(hbStaffPullBusy) return hbStaffPullBusy; // đang tải thì chờ chung lượt đó, để đăng nhập không báo sai PIN oan
+      return hbStaffPullBusy = fetch(SHOP.apiUrl + '?action=getdata').then(r => r.json()).then(j => {
         hbStaffPullBusy = false;
         const rows = (j && j.data && j.data.staff) || [];
         if(!rows.length) return false;
@@ -3061,6 +3061,7 @@
       if(!s){
         // Chưa thấy tài khoản: có thể máy này chưa kịp kéo danh sách user mới từ Sheet → kéo lại ĐÚNG 1 lần rồi thử lại.
         if(!isRetry){ const e = $('#gateErr'); if(e){ e.textContent = 'Đang đồng bộ danh sách tài khoản từ hệ thống…'; e.style.display = 'block'; } hbPullStaff().then(() => hbGateLogin(true)); return; }
+        if(!HB.staff.length){ const e3 = $('#gateErr'); if(e3){ e3.textContent = 'Chưa tải được danh sách tài khoản, kiểm tra mạng rồi bấm đăng nhập lại.'; e3.style.display = 'block'; } return; }
         const e2 = $('#gateErr'); if(e2) e2.textContent = 'Sai số điện thoại hoặc PIN — kiểm tra lại, hoặc nhờ Quản lý kiểm tra tài khoản trong mục Nhân viên.';
         $('#gateErr').style.display = 'block'; return;
       }
