@@ -29,6 +29,7 @@ async function boot(opt = {}){
   const errors = [], vc = new VirtualConsole(); vc.on('jsdomError', e => { if(!/not implemented/i.test(e.message)) errors.push(e.message); });
   const dom = new JSDOM(HTML, {url: 'https://app.test/' + (opt.hash || ''), runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w){
+      w.localStorage.setItem('haibeo_menu_override', 'day'); // không phụ thuộc giờ chạy test
       Object.entries(opt.storage || {}).forEach(([k, v]) => w.localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)));
       w.scrollTo = () => {}; w.prints = 0; w.print = () => { w.prints++; };
       w.fetch = (url, o) => {
@@ -319,6 +320,14 @@ const add = (a, tid, mid, n) => { a.ev('staffAddItems')(tid); for(let i = 0; i <
     a.srv.orders = [row('DH1', 'B01'), row('DH2', 'B17')]; a.srv.details = [det('DH1', 'M45', 1), det('DH2', 'M45', 1, 'xong')]; a.merge();
     a.ev('go')('tongquan'); eq(['B01', 'B17', 'B02'].map(t => a.$('[data-ovt="' + t + '"] span').textContent), ['Có khách', 'Chờ thu', 'Trống']);
     a.ev('go')('ban'); eq(['B01', 'B17', 'B02'].map(t => a.$('[data-table="' + t + '"] .chip').textContent), ['Chờ bếp', 'Chờ thanh toán', 'Trống']);
+  });
+
+  await test('Tên người gọi món hiện ở Đơn hàng, chi tiết bàn và Báo cáo; đơn cũ không có tên vẫn hiện bình thường', async a => {
+    a.srv.orders = [row('DH1', 'B01'), row('DH2', 'B02'), Object.assign(row('DH3', 'B03', 'thanhtoan'), {TongTien: 50000})].map((r, i) => Object.assign(r, {NguoiGoi: ['Lan <i>', '', 'Khách QR'][i]}));
+    a.srv.details = ['DH1', 'DH2', 'DH3'].map(id => det(id, 'M45', 1)); a.merge(); a.ev('go')('don');
+    const t = id => a.$('[data-ord="' + id + '"]').textContent; ok(/Người gọi: Lan i/.test(t('DH1'))); ok(!/Người gọi/.test(t('DH2')));
+    a.ev('openTable')('B01'); ok(/Người gọi: Lan i/.test(a.$('#modalRoot').textContent)); a.ev('closeModal')();
+    eq(a.ev('repToday()').map(x => x.by), ['Khách QR']); a.ev('go')('baocao'); ok(/Khách QR/.test(a.$('#view-baocao table.bills').textContent));
   });
 
   /* --- BÀN VÀ MÓN QUÁN TỰ SỬA (lỗi 28/12: thêm xong vài phút tự mất) --- */

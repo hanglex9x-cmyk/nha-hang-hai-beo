@@ -1004,7 +1004,7 @@
         const at = Date.parse(o.ThoiGian); if(o.TrangThai !== 'thanhtoan' || !at) return;
         const total = (Number(o.TongTien) || 0) - (Number(o.GiamDiem) || 0), old = next[o.MaDon];
         if(!old || old.total !== total) changed = true;
-        next[o.MaDon] = {id: String(o.MaDon), table: String(o.Ban || ''), src: o.Kenh || 'Tại quán', at, total, method: o.HinhThucTT || 'Tiền mặt', items: byId[o.MaDon] || (old ? old.items : [])};
+        next[o.MaDon] = {id: String(o.MaDon), table: String(o.Ban || ''), src: o.Kenh || 'Tại quán', at, total, method: o.HinhThucTT || 'Tiền mặt', by: hbClean(o.NguoiGoi), items: byId[o.MaDon] || (old ? old.items : [])};
       });
       HB_SALES = next;
       if(full) HB_SALES_OK = true;
@@ -1302,7 +1302,7 @@
       } else {
         body += os.map(o => {
           const st = orderStatus(o);
-          return '<div style="margin-bottom:6px"><div style="display:flex;align-items:center;gap:9px"><b>' + o.id + '</b><span class="chip ' + st.chip + '">' + st.label + '</span><span style="margin-left:auto;font-size:12.5px;color:var(--muted)">' + timeStr(o.at) + ' · qua ' + o.src + '</span></div>' +
+          return '<div style="margin-bottom:6px"><div style="display:flex;align-items:center;gap:9px"><b>' + o.id + '</b><span class="chip ' + st.chip + '">' + st.label + '</span><span style="margin-left:auto;font-size:12.5px;color:var(--muted)">' + timeStr(o.at) + ' · qua ' + o.src + '</span></div>' + (callerOf(o) ? '<div style="font-size:12.5px;color:var(--muted)">Người gọi: <b>' + esc(callerOf(o)) + '</b></div>' : '') +
           o.items.map(it => { const m = menuById(it.mid); return '<div class="bill-line"><span class="q">' + it.qty + '×</span><span>' + esc(m.name) + (it.note ? ' <span style="color:var(--amber);font-weight:600">(' + esc(it.note) + ')</span>' : '') + '</span><span class="chip ' + (it.st === 'xong' ? 'green' : it.st === 'nau' ? 'blue' : 'red') + '">' + (it.st === 'xong' ? 'Đã ra' : it.st === 'nau' ? 'Đang nấu' : 'Chờ bếp') + '</span><span class="p">' + fmt(itemPrice(it) * it.qty) + '</span></div>'; }).join('') + '</div>';
         }).join('') +
         '<div style="margin-top:12px"><div class="bill-sum"><span>Tạm tính</span><span>' + fmt(sub) + '</span></div>' +
@@ -1437,6 +1437,8 @@
     /* ================== ĐƠN HÀNG ================== */
     let orderFilter = 'all';
     let orderChan = 'all';
+    /* Tên người gọi món: Sheet ghi theo tài khoản đăng nhập (cột NguoiGoi). Đơn cũ chưa có tên thì để trống. */
+    const callerOf = o => o ? (o.by || (o.src === 'QR' ? 'Khách QR' : '')) : '';
     function rOrders(){
       const seg = [['all','Tất cả'],['moi','Mới'],['nau','Đang nấu'],['xong','Đã ra hết']];
       let list = activeOrders().sort((a,b) => b.at - a.at);
@@ -1445,7 +1447,7 @@
       const rows = list.map(o => {
         const st = orderStatus(o);
         const n = o.items.reduce((s,i) => s + i.qty, 0);
-        return '<button class="order-row" data-ord="' + o.id + '"><div><div class="oid">' + o.id + ' · ' + banLabel(o.table) + '</div><div class="meta">' + timeStr(o.at) + ' · ' + ago(o.at) + ' trước · qua ' + chanOf(o) + ' · ' + n + ' món</div></div><span class="chip ' + st.chip + '">' + st.label + '</span><div class="amt">' + fmt(withVAT(orderTotal(o))) + '<span class="meta">đã gồm VAT</span></div></button>';
+        return '<button class="order-row" data-ord="' + o.id + '"><div><div class="oid">' + o.id + ' · ' + banLabel(o.table) + '</div><div class="meta">' + timeStr(o.at) + ' · ' + ago(o.at) + ' trước · qua ' + chanOf(o) + ' · ' + n + ' món</div>' + (callerOf(o) ? '<div class="meta">Người gọi: <b>' + esc(callerOf(o)) + '</b></div>' : '') + '</div><span class="chip ' + st.chip + '">' + st.label + '</span><div class="amt">' + fmt(withVAT(orderTotal(o))) + '<span class="meta">đã gồm VAT</span></div></button>';
       }).join('');
       $('#view-don').innerHTML = '<div class="toolbar"><div class="seg">' + seg.map(([k,l]) => '<button class="' + (orderFilter === k ? 'active' : '') + '" data-of="' + k + '">' + l + '</button>').join('') + '</div></div>' +
         '<div class="toolbar"><span style="font-size:13px;color:var(--muted);font-weight:600">Kênh đơn:</span><div class="seg">' + ['all', ...HB_CHANNELS].map(c => '<button class="' + (orderChan === c ? 'active' : '') + '" data-oc="' + c + '">' + (c === 'all' ? 'Tất cả kênh' : c) + '</button>').join('') + '</div></div>' +
@@ -2203,9 +2205,9 @@
         '<div class="panel" style="margin-top:12px"><div class="panel-h"><h2>Chi tiết đơn đã thanh toán</h2><button class="btn btn-ghost btn-sm" id="repCsv" style="margin-left:auto">' + IC.download.replace('<svg', '<svg width="15" height="15"') + ' Xuất CSV</button></div>' +
           '<div style="display:flex;gap:9px;flex-wrap:wrap;padding:0 18px 6px">' +
             '<div class="field" style="min-width:150px"><label>Lọc theo bàn</label><select id="repTable"><option value="all">Tất cả bàn</option>' + TABLES.map(t => '<option value="' + t.id + '"' + (repTable === t.id ? ' selected' : '') + '>' + t.name + '</option>').join('') + '</select></div>' +
-            '<div class="field" style="min-width:160px"><label>Lọc theo nhân viên</label><select id="repStaff"><option value="all">Tất cả nhân viên</option>' + [...new Set(repToday().map(o => o.by))].map(n => '<option value="' + esc(n) + '"' + (repStaff === n ? ' selected' : '') + '>' + (n ? esc(n) : 'Khách QR / tại quầy') + '</option>').join('') + '</select></div>' +
+            '<div class="field" style="min-width:160px"><label>Lọc theo người gọi món</label><select id="repStaff"><option value="all">Tất cả nhân viên</option>' + [...new Set(repToday().map(o => o.by))].map(n => '<option value="' + esc(n) + '"' + (repStaff === n ? ' selected' : '') + '>' + (n ? esc(n) : 'Chưa có tên người gọi') + '</option>').join('') + '</select></div>' +
             '<div class="field" style="min-width:180px"><label>Lọc theo món</label><select id="repDish"><option value="all">Tất cả món</option>' + MENU.map(m => '<option value="' + m.id + '"' + (repDish === m.id ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('') + '</select></div></div>' +
-          '<div style="overflow-x:auto"><table class="bills"><thead><tr><th>Mã đơn</th><th>Bàn</th><th>Kênh</th><th>Nhân viên</th><th>Các món</th><th class="num">Tổng (đã VAT)</th></tr></thead><tbody>' +
+          '<div style="overflow-x:auto"><table class="bills"><thead><tr><th>Mã đơn</th><th>Bàn</th><th>Kênh</th><th>Người gọi</th><th>Các món</th><th class="num">Tổng (đã VAT)</th></tr></thead><tbody>' +
           (repPaidOrders().length ? repPaidOrders().map(o => '<tr><td><b>' + esc(o.id) + '</b></td><td>' + esc(banLabel(o.table)) + '</td><td>' + chanOf(o) + '</td><td>' + esc(o.by || '—') + '</td><td>' + o.items.map(i => esc((menuById(i.mid) || {}).name || i.name || i.mid) + ' ×' + i.qty).join(', ') + '</td><td class="num"><b>' + fmt(o.total) + '</b></td></tr>').join('') : '<tr><td colspan="6" style="color:var(--muted)">Không có đơn đã thanh toán khớp bộ lọc.</td></tr>') +
           '</tbody></table></div></div>' +
         '<div class="panel" style="margin-top:12px"><div class="panel-h"><h2>Doanh thu theo kênh đơn</h2><span class="sub">· từ hóa đơn đã thu</span></div><div style="overflow-x:auto"><table class="bills"><thead><tr><th>Kênh</th><th class="num">Số hóa đơn</th><th class="num">Doanh thu</th></tr></thead><tbody>' +
@@ -2910,7 +2912,7 @@
        mỗi lượt poll đối chiếu Sheet, chưa thấy đơn (hoặc thiếu món/chưa thanh toán) thì
        TỰ GỬI LẠI sau 8 giây, lặp tới khi Sheet xác nhận. Hộp thư lưu localStorage nên
        tải lại trang giữa chừng vẫn gửi tiếp. saveorder/payorder phía Sheet đều idempotent. */
-    const HB_BUILD = '20261228-2030';
+    const HB_BUILD = '20261231-1200';
     let HB_OUTBOX = {};
     try { HB_OUTBOX = JSON.parse(localStorage.getItem('haibeo_outbox') || '{}') || {}; } catch(e){ HB_OUTBOX = {}; }
     function hbOutboxSave(){ try { localStorage.setItem('haibeo_outbox', JSON.stringify(HB_OUTBOX)); } catch(e){ hbStoreWarn(); } }
@@ -3280,10 +3282,11 @@
         if(!local){
           const items = [];
           dets.forEach(d => { if(dishKnown(d)) items.push({mid: d.MaMon, qty: Number(d.SoLuong) || 1, price: Number(d.DonGia) || undefined, note: d.GhiChu || '', st: hbSrvItemSt(d) || 'cho', printedQty: Number(d.DaIn) || 0}); });
-          ORDERS.push({id: id, table: hbClean(row.Ban), src: hbClean(row.Kenh) || 'Tại quán', at: Date.parse(row.ThoiGian) || Date.now(), note: row.GhiChu || '', paid: serverPaid || hbPayPending(id), by: '', items: items});
+          ORDERS.push({id: id, table: hbClean(row.Ban), src: hbClean(row.Kenh) || 'Tại quán', at: Date.parse(row.ThoiGian) || Date.now(), note: row.GhiChu || '', paid: serverPaid || hbPayPending(id), by: hbClean(row.NguoiGoi), items: items});
           changed = true;
           return;
         }
+        if(row.NguoiGoi && local.by !== hbClean(row.NguoiGoi)){ local.by = hbClean(row.NguoiGoi); changed = true; }
         if(local.paid) return;
         if(serverPaid){ local.paid = true; changed = true; return; }
         /* Số đã in phiếu bếp đồng bộ từ Sheet (DaIn) — máy nào in cũng tính chung. */
@@ -3489,7 +3492,7 @@
     /* ---- Lọc báo cáo theo bàn / nhân viên / món + xuất CSV ---- */
     let repTable = 'all', repStaff = 'all', repDish = 'all';
     /* Tên nhân viên không có trên Sheet nên chỉ biết với đơn tạo từ máy này. */
-    function repToday(){ return salesToday().map(x => Object.assign({by: (ORDERS.find(o => o.id === x.id) || {}).by || ''}, x)); }
+    function repToday(){ return salesToday().map(x => Object.assign({}, x, {by: x.by || callerOf(ORDERS.find(o => o.id === x.id))})); }
     function repPaidOrders(){
       return repToday()
         .filter(o => repTable === 'all' || o.table === repTable)
