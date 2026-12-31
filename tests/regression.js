@@ -323,11 +323,11 @@ const add = (a, tid, mid, n) => { a.ev('staffAddItems')(tid); for(let i = 0; i <
   });
 
   await test('Tên người gọi món hiện ở Đơn hàng, chi tiết bàn và Báo cáo; đơn cũ không có tên vẫn hiện bình thường', async a => {
-    a.srv.orders = [row('DH1', 'B01'), row('DH2', 'B02'), Object.assign(row('DH3', 'B03', 'thanhtoan'), {TongTien: 50000})].map((r, i) => Object.assign(r, {NguoiGoi: ['Lan <i>', '', 'Khách QR'][i]}));
+    a.srv.orders = [row('DH1', 'B01'), row('DH2', 'B02'), Object.assign(row('DH3', 'B03', 'thanhtoan'), {TongTien: 50000})].map((r, i) => Object.assign(r, {NguoiGoi: ['Lan <i>', '', 'Khách'][i]}));
     a.srv.details = ['DH1', 'DH2', 'DH3'].map(id => det(id, 'M45', 1)); a.merge(); a.ev('go')('don');
     const t = id => a.$('[data-ord="' + id + '"]').textContent; ok(/Người gọi: Lan i/.test(t('DH1'))); ok(!/Người gọi/.test(t('DH2')));
     a.ev('openTable')('B01'); ok(/Người gọi: Lan i/.test(a.$('#modalRoot').textContent)); a.ev('closeModal')();
-    eq(a.ev('repToday()').map(x => x.by), ['Khách QR']); a.ev('go')('baocao'); ok(/Khách QR/.test(a.$('#view-baocao table.bills').textContent));
+    eq(a.ev('repToday()').map(x => x.by), ['Khách']); eq(a.ev('callerOf')({src: 'QR', by: ''}), 'Khách'); a.ev('go')('baocao'); ok(/Khách/.test(a.$('#view-baocao table.bills').textContent));
   });
 
   /* --- BÀN VÀ MÓN QUÁN TỰ SỬA (lỗi 28/12: thêm xong vài phút tự mất) --- */

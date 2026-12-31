@@ -1438,7 +1438,7 @@
     let orderFilter = 'all';
     let orderChan = 'all';
     /* Tên người gọi món: Sheet ghi theo tài khoản đăng nhập (cột NguoiGoi). Đơn cũ chưa có tên thì để trống. */
-    const callerOf = o => o ? (o.by || (o.src === 'QR' ? 'Khách QR' : '')) : '';
+    const callerOf = o => o ? (o.by || (o.src === 'QR' ? 'Khách' : '')) : '';
     function rOrders(){
       const seg = [['all','Tất cả'],['moi','Mới'],['nau','Đang nấu'],['xong','Đã ra hết']];
       let list = activeOrders().sort((a,b) => b.at - a.at);
@@ -2912,7 +2912,7 @@
        mỗi lượt poll đối chiếu Sheet, chưa thấy đơn (hoặc thiếu món/chưa thanh toán) thì
        TỰ GỬI LẠI sau 8 giây, lặp tới khi Sheet xác nhận. Hộp thư lưu localStorage nên
        tải lại trang giữa chừng vẫn gửi tiếp. saveorder/payorder phía Sheet đều idempotent. */
-    const HB_BUILD = '20261231-1200';
+    const HB_BUILD = '20261231-1230';
     let HB_OUTBOX = {};
     try { HB_OUTBOX = JSON.parse(localStorage.getItem('haibeo_outbox') || '{}') || {}; } catch(e){ HB_OUTBOX = {}; }
     function hbOutboxSave(){ try { localStorage.setItem('haibeo_outbox', JSON.stringify(HB_OUTBOX)); } catch(e){ hbStoreWarn(); } }
