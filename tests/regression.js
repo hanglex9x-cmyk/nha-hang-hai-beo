@@ -327,7 +327,23 @@ const add = (a, tid, mid, n) => { a.ev('staffAddItems')(tid); for(let i = 0; i <
     a.srv.details = ['DH1', 'DH2', 'DH3'].map(id => det(id, 'M45', 1)); a.merge(); a.ev('go')('don');
     const t = id => a.$('[data-ord="' + id + '"]').textContent; ok(/Người gọi: Lan i/.test(t('DH1'))); ok(!/Người gọi/.test(t('DH2')));
     a.ev('openTable')('B01'); ok(/Người gọi: Lan i/.test(a.$('#modalRoot').textContent)); a.ev('closeModal')();
-    eq(a.ev('repToday()').map(x => x.by), ['Khách']); eq(a.ev('callerOf')({src: 'QR', by: ''}), 'Khách'); a.ev('go')('baocao'); ok(/Khách/.test(a.$('#view-baocao table.bills').textContent));
+    eq(a.ev('repList()').map(x => x.by), ['Khách']); eq(a.ev('callerOf')({src: 'QR', by: ''}), 'Khách'); a.ev('go')('baocao'); ok(/Khách/.test(a.$('#view-baocao table.bills').textContent));
+  });
+
+  await test('Báo cáo xem lại hôm qua / ngày bất kỳ: đúng đơn, đúng tên, lọc theo người gọi, quay lại hôm nay', async a => {
+    const d = new Date(Date.now() - 5 * 3600000), at = (back, h) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - back, h).toISOString();
+    const pay = (id, back, h, by, t) => Object.assign(row(id, 'B01', 'thanhtoan'), {ThoiGian: at(back, h), NguoiGoi: by, TongTien: t});
+    // Q3: 2 giờ sáng nay vẫn thuộc ngày bán hôm qua
+    a.srv.orders = [pay('N0', 0, 13, 'Lan', 10000), pay('Q1', 1, 13, 'Mai', 20000), pay('Q2', 1, 13, 'Khách', 30000), pay('Q3', 0, 2, 'Mai', 50000), pay('X5', 5, 13, '', 40000)];
+    a.srv.details = a.srv.orders.map(o => det(o.MaDon, 'M45', 1)); a.merge(); a.ev('go')('baocao');
+    const ids = () => a.ev('repPaidOrders()').map(x => x.id).sort(), txt = () => a.$('#view-baocao').textContent;
+    const pick = v => { a.$('#repDate').value = v; a.$('#repDate').dispatchEvent(new a.w.Event('change')); };
+    eq(ids(), ['N0']); ok(/Doanh thu hôm nay/.test(txt()));
+    a.click('[data-rd="' + a.ev('bizDayStr(1)') + '"]'); eq(ids(), ['Q1', 'Q2', 'Q3']); ok(/Doanh thu hôm qua/.test(txt()) && /100\.000đ/.test(txt()) && !/Nhận xét nhanh/.test(txt()));
+    const th = [...a.$('#view-baocao table.bills').querySelectorAll('th')].map(x => x.textContent); eq(th[2], 'Kênh'); ok(th.includes('Bàn')); // điện thoại ẩn cột thứ 3
+    const s = a.$('#repStaff'); s.value = 'Khách'; s.dispatchEvent(new a.w.Event('change')); eq(ids(), ['Q2']);
+    pick(a.ev('bizDayStr(5)')); eq(ids(), []); eq(a.$('#repStaff').value, 'Khách'); a.ev("repStaff = 'all'"); a.ev('rReportDay')(); eq(ids(), ['X5']);
+    pick('0002-01-01'); eq(ids(), ['X5']); a.click('[data-rp="day"]'); eq(ids(), ['N0']);
   });
 
   /* --- BÀN VÀ MÓN QUÁN TỰ SỬA (lỗi 28/12: thêm xong vài phút tự mất) --- */
