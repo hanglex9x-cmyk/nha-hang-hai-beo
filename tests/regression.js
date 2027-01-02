@@ -360,6 +360,11 @@ const add = (a, tid, mid, n) => { a.ev('staffAddItems')(tid); for(let i = 0; i <
     a.click('[data-bill="2"]'); s = a.$('#modalRoot').textContent; ok(/Giảm giá−10\.000đ/.test(s) && /tạm gộp/.test(s), s); a.ev('closeModal')();
     a.ev('rReportMonth')(); a.ev('rReportYear')(); ok(!/NaN|undefined/.test(a.$('#view-baocao').textContent));
   });
+  await test('Số hóa đơn kiểu cũ bị dùng lại (HD208): không gộp nhầm bàn khác, lần thu khác', async a => {
+    const now = Date.now(), at = n => new Date(now - n * 60000).toISOString(), P = (id, ban, n, thu) => Object.assign(row(id, ban, 'thanhtoan'), {ThoiGian: at(n), TongTien: 50000, MaHD: 'HD208', GioThu: at(thu)});
+    a.srv.orders = [P('A1', 'B01', 9, 5), P('A2', 'B01', 8, 5), P('A3', 'B02', 7, 5), P('A4', 'B01', 3, 1)]; a.srv.details = ['A1', 'A2', 'A3', 'A4'].map(i => det(i, 'M45', 1)); a.merge();
+    eq(a.ev('salesBills(salesAll())').map(b => [b.table, b.rounds.length, b.est]).sort(), [['B01', 1, false], ['B01', 2, false], ['B02', 1, false]]);
+  });
   await test('Thu tiền gửi kèm số hóa đơn, mất mạng gửi lại vẫn đúng số; máy vừa thu gộp đúng ngay', async a => {
     a.srv.orders = [row('DH1', 'B01'), row('DH2', 'B01')]; a.srv.details = [det('DH1', 'M45', 1), det('DH2', 'M46', 1)]; a.merge();
     a.srv.down = true; a.ev('openPay')('B01'); a.click('#payConfirm'); await wait(20); const id = a.ev('BILLS[0].id'); eq(a.ev('todayBillCount()'), 1);
