@@ -163,7 +163,7 @@ const add = (a, tid, mid, n) => { a.ev('staffAddItems')(tid); for(let i = 0; i <
     a.srv.orders = [row('DH1', 'B01')]; a.srv.details = [det('DH1', 'M45', 1)]; a.merge();
     a.ev('openPay')('B01'); a.click('#payConfirm'); a.ev('go')('baocao'); a.ev('rReportDay')();
     const t = a.$('#view-baocao').textContent;
-    ok(!/2\.145\.000|2\.610\.000|2\.664\.000|454\.000|5,1%/.test(t), 'còn số mẫu'); ok(/Đơn đã thu1gồm/.test(t), 'số hóa đơn sai');
+    ok(!/2\.145\.000|2\.610\.000|2\.664\.000|454\.000|5,1%/.test(t), 'còn số mẫu'); ok(/Hóa đơn đã thu1bàn/.test(t), 'số hóa đơn sai');
   });
 
   const sale = (id, daysAgo, total, more) => Object.assign(row(id, 'B01', 'thanhtoan'), {ThoiGian: new Date(Date.now() - daysAgo * 86400000).toISOString(), TongTien: total, GiamDiem: 0, HinhThucTT: 'Chuyển khoản'}, more);
@@ -327,7 +327,7 @@ const add = (a, tid, mid, n) => { a.ev('staffAddItems')(tid); for(let i = 0; i <
     a.srv.details = ['DH1', 'DH2', 'DH3'].map(id => det(id, 'M45', 1)); a.merge(); a.ev('go')('don');
     const t = id => a.$('[data-ord="' + id + '"]').textContent; ok(/Người gọi: Lan i/.test(t('DH1'))); ok(!/Người gọi/.test(t('DH2')));
     a.ev('openTable')('B01'); ok(/Người gọi: Lan i/.test(a.$('#modalRoot').textContent)); a.ev('closeModal')();
-    eq(a.ev('repList()').map(x => x.by), ['Khách']); eq(a.ev('callerOf')({src: 'QR', by: ''}), 'Khách'); a.ev('go')('baocao'); ok(/Khách/.test(a.$('#view-baocao table.bills').textContent));
+    eq(a.ev('repList()').map(x => x.by), ['Khách']); eq(a.ev('callerOf')({src: 'QR', by: ''}), 'Khách'); a.ev('go')('baocao'); ok(/Khách/.test(a.$('#repRounds').textContent));
   });
 
   await test('Báo cáo xem lại hôm qua / ngày bất kỳ: đúng đơn, đúng tên, lọc theo người gọi, quay lại hôm nay', async a => {
@@ -340,10 +340,30 @@ const add = (a, tid, mid, n) => { a.ev('staffAddItems')(tid); for(let i = 0; i <
     const pick = v => { a.$('#repDate').value = v; a.$('#repDate').dispatchEvent(new a.w.Event('change')); };
     eq(ids(), ['N0']); ok(/Doanh thu hôm nay/.test(txt()));
     a.click('[data-rd="' + a.ev('bizDayStr(1)') + '"]'); eq(ids(), ['Q1', 'Q2', 'Q3']); ok(/Doanh thu hôm qua/.test(txt()) && /100\.000đ/.test(txt()) && !/Nhận xét nhanh/.test(txt()));
-    const th = [...a.$('#view-baocao table.bills').querySelectorAll('th')].map(x => x.textContent); eq(th[2], 'Kênh'); ok(th.includes('Bàn')); // điện thoại ẩn cột thứ 3
+    const th = [...a.$('#repRounds').querySelectorAll('th')].map(x => x.textContent); eq(th[2], 'Kênh'); ok(th.includes('Bàn')); // điện thoại ẩn cột thứ 3
     const s = a.$('#repStaff'); s.value = 'Khách'; s.dispatchEvent(new a.w.Event('change')); eq(ids(), ['Q2']);
     pick(a.ev('bizDayStr(5)')); eq(ids(), []); eq(a.$('#repStaff').value, 'Khách'); a.ev("repStaff = 'all'"); a.ev('rReportDay')(); eq(ids(), ['X5']);
     pick('0002-01-01'); eq(ids(), ['X5']); a.click('[data-rp="day"]'); eq(ids(), ['N0']);
+  });
+
+  await test('Hóa đơn trong ngày: gọi nhiều lượt vẫn là 1 hóa đơn, bấm vào thấy từng món, tổng khớp doanh thu', async a => {
+    const d = new Date(Date.now() - 5 * 3600000), at = (h, m) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1, h, m).toISOString();
+    const pay = (id, ban, h, m, t, x) => Object.assign(row(id, ban, 'thanhtoan'), {ThoiGian: at(h, m), TongTien: t, ThueVAT: 0, NguoiGoi: 'Mai', HinhThucTT: 'Chuyển khoản'}, x);
+    // A1+A2: máy chủ đã lưu chung số, dù cách nhau 3 giờ. A3: cùng bàn, cách 5 phút nhưng là hóa đơn khác.
+    a.srv.orders = [pay('A1', 'B01', 11, 0, 100000, {MaHD: 'HD1-AAAA', GioThu: at(14, 30)}), pay('A2', 'B01', 14, 0, 0, {MaHD: 'HD1-AAAA', GioThu: at(14, 30)}), pay('A3', 'B01', 14, 35, 50000, {MaHD: 'HD2-AAAA', GioThu: at(15, 0)}),
+      pay('C1', 'B02', 18, 0, 45000), pay('C2', 'B02', 19, 20, 45000), pay('C3', 'B02', 21, 30, 50000)]; // chưa có số: gộp tạm khi cách nhau dưới 90 phút
+    a.srv.details = [det('A1', 'M45', 1), det('A2', 'M45', 1), det('A3', 'M45', 1), det('C1', 'M45', 1), det('C2', 'M46', 1), det('C3', 'M45', 1)]; a.merge();
+    a.ev('go')('baocao'); a.click('[data-rd="' + a.ev('bizDayStr(1)') + '"]');
+    const b = a.ev('salesBills(salesDay(repKey()))'); eq(b.map(x => [x.no, x.rounds.length, x.total, x.est]), [[1, 2, 100000, false], [2, 1, 50000, false], [3, 2, 90000, true], [4, 1, 50000, true]]);
+    const t = a.$('#view-baocao').textContent; ok(/4 hóa đơn = 290\.000đ/.test(t)); ok(/Chuyển khoản · 4 hóa đơn/.test(t)); ok(/Hóa đơn đã thu4/.test(t)); eq(a.w.document.querySelectorAll('[data-bill]').length, 4);
+    a.click('[data-bill="0"]'); let s = a.$('#modalRoot').textContent; ok(/Hóa đơn 1/.test(s) && /2×/.test(s) && /Đã thu100\.000đ/.test(s) && /Mai/.test(s) && /gọi 2 lượt/.test(s) && !/Giảm giá|Chênh lệch/.test(s), s); a.ev('closeModal')();
+    a.click('[data-bill="2"]'); s = a.$('#modalRoot').textContent; ok(/Giảm giá−10\.000đ/.test(s) && /tạm gộp/.test(s), s); a.ev('closeModal')();
+    a.ev('rReportMonth')(); a.ev('rReportYear')(); ok(!/NaN|undefined/.test(a.$('#view-baocao').textContent));
+  });
+  await test('Thu tiền gửi kèm số hóa đơn, mất mạng gửi lại vẫn đúng số; máy vừa thu gộp đúng ngay', async a => {
+    a.srv.orders = [row('DH1', 'B01'), row('DH2', 'B01')]; a.srv.details = [det('DH1', 'M45', 1), det('DH2', 'M46', 1)]; a.merge();
+    a.srv.down = true; a.ev('openPay')('B01'); a.click('#payConfirm'); await wait(20); const id = a.ev('BILLS[0].id'); eq(a.ev('todayBillCount()'), 1);
+    const e = Object.values(a.ev('HB_OUTBOX')).find(x => x.kind === 'pay'); eq([e.payload.billId, e.payload.orders], [id, ['DH1', 'DH2']]);
   });
 
   /* --- BÀN VÀ MÓN QUÁN TỰ SỬA (lỗi 28/12: thêm xong vài phút tự mất) --- */
