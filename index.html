@@ -1026,6 +1026,7 @@
       BILLS.forEach(b => (b.orders || []).forEach(id => { mine[id] = b; }));
       list.slice().sort((a, b) => a.at - b.at).forEach(x => {
         const m = mine[x.id], est = !x.bill && !m; let key = x.bill || (m && m.id);
+        if(/^HD\d+$/.test(key || '')) key += ' · ' + banLabel(x.table) + ' · ' + timeStr(x.paidAt || x.at); // app cũ dùng lại số HD208, HD209… cho nhiều bàn
         if(est){ const p = last[x.table]; key = p && p.method === x.method && x.at - p.at <= 90 * 60000 ? p.key : '~' + x.id; last[x.table] = {key, at: x.at, method: x.method}; }
         const b = map[key] = map[key] || {key, est, table: x.table, method: x.method, at: x.at, lastAt: x.at, paidAt: 0, total: 0, vat: x.vat, rounds: []};
         b.total += x.total; b.lastAt = x.at; b.paidAt = Math.max(b.paidAt, x.paidAt || (m && m.at) || 0); b.rounds.push(x);
@@ -2963,7 +2964,7 @@
        mỗi lượt poll đối chiếu Sheet, chưa thấy đơn (hoặc thiếu món/chưa thanh toán) thì
        TỰ GỬI LẠI sau 8 giây, lặp tới khi Sheet xác nhận. Hộp thư lưu localStorage nên
        tải lại trang giữa chừng vẫn gửi tiếp. saveorder/payorder phía Sheet đều idempotent. */
-    const HB_BUILD = '20270102-2130';
+    const HB_BUILD = '20270102-2200';
     let HB_OUTBOX = {};
     try { HB_OUTBOX = JSON.parse(localStorage.getItem('haibeo_outbox') || '{}') || {}; } catch(e){ HB_OUTBOX = {}; }
     function hbOutboxSave(){ try { localStorage.setItem('haibeo_outbox', JSON.stringify(HB_OUTBOX)); } catch(e){ hbStoreWarn(); } }
